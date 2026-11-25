@@ -320,6 +320,8 @@ namespace Time2Work
             JobHandle previousCarReserveWriters = this.m_CarReserveWriters;
 
             var now = m_TimeSystem.GetCurrentDateTime();
+            float normalizedTime = this.m_TimeSystem.normalizedTime;
+            bool specialEventActive = SpecialEventSystem.IsEventActive(normalizedTime);
 
             this.m_daytype = WeekSystem.currentDayOfTheWeek;
             JobHandle outJobHandle;
@@ -385,7 +387,7 @@ namespace Time2Work
                 m_CommandBuffer = this.m_EndFrameBarrier.CreateCommandBuffer().AsParallelWriter(),
                 m_UpdateFrameIndex = frameWithInterval,
                 m_SimulationFrame = this.m_SimulationSystem.frameIndex,
-                m_NormalizedTime = this.m_TimeSystem.normalizedTime,
+                m_NormalizedTime = normalizedTime,
                 m_TimeData = this.m_TimeDataQuery.GetSingleton<Game.Common.TimeData>(),
                 m_PopulationEntity = this.m_PopulationQuery.GetSingletonEntity(),
                 m_CarReserverQueue = this.m_ParallelCarReserveQueue,
@@ -411,8 +413,7 @@ namespace Time2Work
                 dow = this.m_daytype,
                 part_time_reduction = Mod.m_Setting.avg_work_hours_pt_wd / Mod.m_Setting.avg_work_hours_ft_wd,
                 overtime = ((Mod.m_Setting.avg_work_hours_ft_wd - (Mod.m_Setting.work_end_time - Mod.m_Setting.work_start_time) / 2) / 24),
-                specialEventStartTime = SpecialEventSystem.startTime,
-                specialEventEndTime = SpecialEventSystem.endTime,
+                m_SpecialEventActive = specialEventActive,
                 remote_work_prob = Mod.m_Setting.remote_percentage,
                 newyearseve = (now.Day == (Mod.m_Setting.daysPerMonth*12)),
                 resourceConsumption = ElectionsBridge.GetEffectiveResourceConsumption(Mod.m_Setting.resourceConsumption),
@@ -869,8 +870,7 @@ namespace Time2Work
             public Setting.DTSimulationEnum dow;
             public float overtime;
             public float part_time_reduction;
-            public NativeArray<float> specialEventStartTime;
-            public NativeArray<float> specialEventEndTime;
+            public bool m_SpecialEventActive;
             public int remote_work_prob;
             public bool newyearseve;
             public float resourceConsumption;
@@ -1501,16 +1501,7 @@ namespace Time2Work
                 bool flag1 = nativeArray5.Length > 0;
                 int population = this.m_PopulationData[this.m_PopulationEntity].m_Population;
 
-                //Check if there is a special event happening
-                bool specialEvent = false;
-                for (int i = 0; i < specialEventEndTime.Length; i++)
-                {
-                    if (m_NormalizedTime >= specialEventStartTime[i] && m_NormalizedTime <= specialEventEndTime[i])
-                    {
-                        specialEvent = true;
-                    }
-                    //Mod.log.Info($"i:{i},m_NormalizedTime:{m_NormalizedTime},{specialEventStartTime[i]},{specialEventEndTime[i]},{specialEvent}");
-                }
+                bool specialEvent = this.m_SpecialEventActive;
 
                 for (int index = 0; index < nativeArray1.Length; ++index)
                 {

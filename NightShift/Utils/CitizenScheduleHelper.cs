@@ -14,6 +14,8 @@ namespace Time2Work.Utils
 {
     public static class CitizenScheduleHelper
     {
+        // Keep the original public signature for mods compiled against earlier releases.
+        // These arrays were never used by the schedule calculation.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static CitizenSchedule CalculateScheduleForCitizen(
             Entity entity,
@@ -53,6 +55,57 @@ namespace Time2Work.Utils
             float partTimeReduction,
             NativeArray<float> eventStart,
             NativeArray<float> eventEnd,
+            int remoteWorkProb,
+            ref CitizenSchedule schedule)
+        {
+            return CalculateScheduleForCitizen(
+                entity, citizen, isWorker, workerData, studentData, prefabRefs,
+                propertyRenters, commercialLookup, industrialLookup, officeLookup,
+                populationLookup, economy, population, normalizedTime, simulationFrame,
+                timeData, ticksPerDay, lunchBreakPct, officeOffdayprob, commercialOffdayprob,
+                industryOffdayprob, cityservicesOffdayprob, schoolStart, schoolEnd,
+                workStart, workEnd, useVanillaSchoolTimeOff, delayFactor,
+                disableEarlyShopLeisure, schoolOffdayprob, partTimeProb, commuteTop10,
+                dow, overtime, partTimeReduction, remoteWorkProb, ref schedule);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static CitizenSchedule CalculateScheduleForCitizen(
+            Entity entity,
+            Citizen citizen,
+            bool isWorker,
+            Worker workerData,
+            Student studentData,
+            ComponentLookup<PrefabRef> prefabRefs,
+            ComponentLookup<PropertyRenter> propertyRenters,
+            ComponentLookup<CommercialProperty> commercialLookup,
+            ComponentLookup<IndustrialProperty> industrialLookup,
+            ComponentLookup<OfficeProperty> officeLookup,
+            ComponentLookup<Population> populationLookup,
+            EconomyParameterData economy,
+            int population,
+            float normalizedTime,
+            uint simulationFrame,
+            Game.Common.TimeData timeData,
+            int ticksPerDay,
+            int lunchBreakPct,
+            float4 officeOffdayprob,
+            float4 commercialOffdayprob,
+            float4 industryOffdayprob,
+            float4 cityservicesOffdayprob,
+            int3 schoolStart,
+            int3 schoolEnd,
+            float workStart,
+            float workEnd,
+            bool useVanillaSchoolTimeOff,
+            float delayFactor,
+            bool disableEarlyShopLeisure,
+            float3 schoolOffdayprob,
+            int partTimeProb,
+            float commuteTop10,
+            Setting.DTSimulationEnum dow,
+            float overtime,
+            float partTimeReduction,
             int remoteWorkProb,
             ref CitizenSchedule schedule
         )

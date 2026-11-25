@@ -188,8 +188,6 @@ namespace Time2Work.Systems
                         dow = this.m_daytype,
                         part_time_reduction = Mod.m_Setting.avg_work_hours_pt_wd / Mod.m_Setting.avg_work_hours_ft_wd,
                         overtime = ((Mod.m_Setting.avg_work_hours_ft_wd - (Mod.m_Setting.work_end_time - Mod.m_Setting.work_start_time) / 2) / 24),
-                        specialEventStartTime = SpecialEventSystem.startTime,
-                        specialEventEndTime = SpecialEventSystem.endTime,
                         remote_work_prob = Mod.m_Setting.remote_percentage
                     };
                 jobHandle = jobDataAll.ScheduleParallel<CitizenScheduleSystem.AllCitizenScheduleJob>(this.m_AllCitizenScheduleQuery, this.Dependency);
@@ -241,8 +239,6 @@ namespace Time2Work.Systems
                     dow = this.m_daytype,
                     part_time_reduction = Mod.m_Setting.avg_work_hours_pt_wd / Mod.m_Setting.avg_work_hours_ft_wd,
                     overtime = ((Mod.m_Setting.avg_work_hours_ft_wd - (Mod.m_Setting.work_end_time - Mod.m_Setting.work_start_time) / 2) / 24),
-                    specialEventStartTime = SpecialEventSystem.startTime,
-                    specialEventEndTime = SpecialEventSystem.endTime,
                     remote_work_prob = Mod.m_Setting.remote_percentage
                 };
                 jobHandle = jobDataNew.ScheduleParallel<CitizenScheduleSystem.NewCitizenScheduleJob>(this.m_NewCitizenScheduleQuery, this.Dependency);
@@ -326,8 +322,6 @@ namespace Time2Work.Systems
             public Setting.DTSimulationEnum dow;
             public float overtime;
             public float part_time_reduction;
-            public NativeArray<float> specialEventStartTime;
-            public NativeArray<float> specialEventEndTime;
             public int remote_work_prob;
 
 
@@ -369,7 +363,7 @@ namespace Time2Work.Systems
                         office_offdayprob, commercial_offdayprob, industry_offdayprob, cityservices_offdayprob,
                         school_start_time, school_end_time, work_start_time, work_end_time, school_vanilla_timeoff,
                         delayFactor, disable_early_shop_leisure, school_offdayprob, part_time_prob,
-                        commute_top10, dow, overtime, part_time_reduction, specialEventStartTime, specialEventEndTime,
+                        commute_top10, dow, overtime, part_time_reduction,
                         remote_work_prob,  ref citizenSchedule);
 
                     nativeArrayCitizenSchedule[index] = citizenSchedule;
@@ -442,8 +436,6 @@ namespace Time2Work.Systems
             public Setting.DTSimulationEnum dow;
             public float overtime;
             public float part_time_reduction;
-            public NativeArray<float> specialEventStartTime;
-            public NativeArray<float> specialEventEndTime;
             public int remote_work_prob;
 
 
@@ -484,7 +476,7 @@ namespace Time2Work.Systems
                         office_offdayprob, commercial_offdayprob, industry_offdayprob, cityservices_offdayprob,
                         school_start_time, school_end_time, work_start_time, work_end_time, school_vanilla_timeoff,
                         delayFactor, disable_early_shop_leisure, school_offdayprob, part_time_prob,
-                        commute_top10, dow, overtime, part_time_reduction, specialEventStartTime, specialEventEndTime,
+                        commute_top10, dow, overtime, part_time_reduction,
                         remote_work_prob, ref schedule);
 
 

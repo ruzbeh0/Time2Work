@@ -39,6 +39,22 @@ namespace Time2Work.Systems
         private int _timesCount; // tracks current allocated length
         private int nEvents_NewYears = Mod.m_Setting.new_years_num_events;
 
+        // Main thread only: jobs receive this value, never the owner-managed buffers.
+        public static bool IsEventActive(float normalizedTime)
+        {
+            if (!startTime.IsCreated || !endTime.IsCreated)
+                return false;
+
+            int count = Math.Min(startTime.Length, endTime.Length);
+            for (int i = 0; i < count; i++)
+            {
+                if (normalizedTime >= startTime[i] && normalizedTime <= endTime[i])
+                    return true;
+            }
+
+            return false;
+        }
+
         protected override void OnCreate()
         {
             base.OnCreate();

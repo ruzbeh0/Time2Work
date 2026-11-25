@@ -130,15 +130,20 @@ There are also other four plots comparing the three day types: Weekday, Average 
 	<!--Link to the forum post where the mod can be discussed-->
 	<ForumLink Value="https://forum.paradoxplaza.com/forum/threads/time2work-mod.1655887/" />
 	<!--Version of the mod-->
-	<ModVersion Value="2.9.4" />
+	<ModVersion Value="2.9.5" />
 	<!--Recommended version of the base game to use the mod-->
-	<GameVersion Value="1.6.2f1" />
+	<GameVersion Value="1.6.4f1" />
 	<!--Dependency for the mod, can be set multiple times-->
 	<Dependency Id="75426" />
 	<Dependency Id="121812" />
 	<ChangeLog>
-* Updated for compatibility with game version 1.6.2f1
-* Compatibility and stability improvements
+* Fixed an unsafe special-event buffer lifetime issue by passing a stable event-state snapshot to citizen jobs.
+* Removed unused UI refresh requests that generated Time2Work.refresh warnings.
+* Fixed commercial and industrial workplaces incorrectly using city-services attendance settings.
+* Corrected school-level mapping so elementary, high-school, and higher-education students use the appropriate attendance and timetable settings.
+* Work and school attendance sliders now allow 0%.
+* Fixed age-related happiness compatibility with the Real Life mod when using longer days.
+* Rebuilt against Cities: Skylines II 1.6.4f1 and added checks for known incompatible leisure APIs.
 	</ChangeLog>
 	<!--External link. supported types are discord, github, youtube, twitch, x, paypal, patreon-->
 	<ExternalLink Type="github" Url="https://github.com/ruzbeh0/Time2Work" />

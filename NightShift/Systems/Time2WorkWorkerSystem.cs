@@ -508,7 +508,7 @@ namespace Time2Work
                         //No remote work for commercial
                         remote_work_probability = 0;
                     }
-                    if (IndustrialPropertyLookup.HasComponent(propertyRenter.m_Property))
+                    else if (IndustrialPropertyLookup.HasComponent(propertyRenter.m_Property))
                     {
                         work = WorkType.Industrial;
                         if ((int)dow == (int)Setting.DTSimulationEnum.Weekday)
@@ -532,7 +532,7 @@ namespace Time2Work
                         //No remote work for industry
                         remote_work_probability = 0;
                     }
-                    if (OfficePropertyLookup.HasComponent(propertyRenter.m_Property))
+                    else if (OfficePropertyLookup.HasComponent(propertyRenter.m_Property))
                     {
                         work = WorkType.Office;
                         if ((int)dow == (int)Setting.DTSimulationEnum.Weekday)

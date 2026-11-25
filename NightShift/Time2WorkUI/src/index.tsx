@@ -1,5 +1,5 @@
 import { getModule, type ModRegistrar } from "cs2/modding";
-import { bindValue, trigger, useValue } from "cs2/api";
+import { bindValue, useValue } from "cs2/api";
 import { type ReactElement, type ReactNode, useEffect, useState } from "react";
 
 import timeControlsStyles from "mods/time-controls.module.scss";
@@ -143,16 +143,6 @@ function TimeControlsPortal(props: PortalProps): ReactElement {
         dateLabelEl.modded.textContent = dayOfWeek ?? "";
     }, [dayOfWeek, dateLabelEl]);
 
-    useEffect(() => {
-        const subscription = dayOfWeek$.subscribe(() => {
-            trigger(mod.id, "refresh");
-        });
-
-        return () => {
-            subscription.dispose();
-        };
-    }, []);
-
     return <>{props.children}</>;
 }
 
@@ -282,16 +272,6 @@ function TimeControlsNewPortal(props: PortalProps): ReactElement {
         if (!dateLabelEl) return;
         dateLabelEl.modded.textContent = dayOfWeek ?? "";
     }, [dayOfWeek, dateLabelEl]);
-
-    useEffect(() => {
-        const subscription = dayOfWeek$.subscribe(() => {
-            trigger(mod.id, "refresh");
-        });
-
-        return () => {
-            subscription.dispose();
-        };
-    }, []);
 
     return <>{props.children}</>;
 }

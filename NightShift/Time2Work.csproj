@@ -192,6 +192,12 @@
 	  <PackageReference Include="Lib.Harmony" Version="2.2.2" />
 	</ItemGroup>
 
+	<ItemGroup Condition="'$(Configuration)' == 'Debug'">
+	  <Reference Include="Colossal.TestFramework">
+	    <Private>false</Private>
+	  </Reference>
+	</ItemGroup>
+
 	<ItemGroup>
 	  <Compile Update="Utils\LeisureProbabilityCalculator.cs">
 	    <CopyToOutputDirectory>Never</CopyToOutputDirectory>

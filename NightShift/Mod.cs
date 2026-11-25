@@ -42,6 +42,8 @@ namespace Time2Work
 
         public void OnLoad(UpdateSystem updateSystem)
         {
+            Time2Work.Utils.GameApiCompatibility.Validate();
+
             if(!Directory.Exists(SettingsFolder))
             {
                 Directory.CreateDirectory(SettingsFolder);
@@ -170,6 +172,10 @@ namespace Time2Work
                 //log.Info($"Patched method: {patchedMethod.Module.Name}:{patchedMethod.Name}");
                 log.Info($"Patched: {patchedMethod.DeclaringType?.FullName}.{patchedMethod.Name}");
             }
+
+#if DEBUG
+            Tests.EventSnapshotRegressionScenario.Register();
+#endif
 
             //Unity.Collections.NativeLeakDetection.Mode = Unity.Collections.NativeLeakDetectionMode.EnabledWithStackTrace;
         }

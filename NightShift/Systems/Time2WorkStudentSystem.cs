@@ -57,12 +57,12 @@ namespace Time2Work
             int school_start_time = school_start_time_.z;
             int school_end_time = school_end_time_.z;
             float studyOffset = Time2WorkStudentSystem.GetStudyOffset(citizen, ticksPerDay);
-            if (student.m_Level == 0)
+            if (student.m_Level == (byte)SchoolLevel.Elementary)
             {
                 school_start_time = school_start_time_.x;
                 school_end_time = school_end_time_.x;
             }
-            else if ((student.m_Level == 1))
+            else if (student.m_Level == (byte)SchoolLevel.HighSchool)
             {
                 school_start_time = school_start_time_.y;
                 school_end_time = school_end_time_.y;
@@ -105,11 +105,11 @@ namespace Time2Work
           int ticksPerDay)
         {
             float offdayprob = offdayprob3.x;
-            if(student.m_Level == 1)
+            if (student.m_Level == (byte)SchoolLevel.HighSchool)
             {
                 offdayprob = offdayprob3.y;
             }
-            if (student.m_Level >= 2)
+            else if (student.m_Level >= (byte)SchoolLevel.College)
             {
                 offdayprob = offdayprob3.z;
             }

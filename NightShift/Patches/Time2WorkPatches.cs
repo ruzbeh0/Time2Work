@@ -98,6 +98,45 @@ namespace Time2Work.Patches
             return false;
         }
 
+        [HarmonyPatch(typeof(CitizenHappinessSystem), "OnUpdate")]
+        [HarmonyTranspiler]
+        static IEnumerable<CodeInstruction> CitizenHappinessSystem_OnUpdate_Transpiler(IEnumerable<CodeInstruction> instructions)
+        {
+            Type happinessJobType = AccessTools.Inner(typeof(CitizenHappinessSystem), "CitizenHappinessJob");
+            FieldInfo timeDataField = AccessTools.Field(happinessJobType, "m_TimeData");
+            MethodInfo correctionMethod = AccessTools.Method(typeof(Time2WorkPatches), nameof(GetCitizenHappinessTimeData));
+
+            foreach (CodeInstruction instruction in instructions)
+            {
+                if (instruction.opcode == OpCodes.Stfld && Equals(instruction.operand, timeDataField))
+                {
+                    yield return new CodeInstruction(OpCodes.Call, correctionMethod);
+                }
+
+                yield return instruction;
+            }
+        }
+
+        public static TimeData GetCitizenHappinessTimeData(TimeData data)
+        {
+            if (!Mod.realLifePresent || Time2WorkTimeSystem.kTicksPerDay <= TimeSystem.kTicksPerDay)
+            {
+                return data;
+            }
+
+            SimulationSystem simulationSystem = World.DefaultGameObjectInjectionWorld.GetExistingSystemManaged<SimulationSystem>();
+            if (simulationSystem == null)
+            {
+                return data;
+            }
+
+            uint frame = simulationSystem.frameIndex;
+            uint elapsedFrames = frame - data.m_FirstFrame;
+            uint scaledElapsedFrames = (uint)((ulong)elapsedFrames * (uint)TimeSystem.kTicksPerDay / (uint)Time2WorkTimeSystem.kTicksPerDay);
+            data.m_FirstFrame = frame - scaledElapsedFrames;
+            return data;
+        }
+
         [HarmonyPatch(typeof(TimeUISystem), "GetDay")]
         [HarmonyPrefix]
         static bool TimeUISystemPatches_GetDay(ref int __result, TimeUISystem __instance)
