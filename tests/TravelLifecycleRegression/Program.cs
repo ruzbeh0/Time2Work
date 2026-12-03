@@ -1,0 +1,67 @@
+using Game.Buildings;
+using Game.Citizens;
+using Game.Simulation;
+using Time2Work.Utils;
+using Unity.Collections;
+using Unity.Entities;
+
+int checks = 0;
+void Check(bool value,string message) { if (!value) throw new Exception(message); checks++; }
+Entity citizen = new(1), second = new(2), building = new(10), otherBuilding = new(11), stateEntity = new(30);
+var visitors = new BufferLookup<LocationVisitor>();
+var counters = new ComponentLookup<ParkVisitorCounter>();
+var current = new ComponentLookup<CurrentVisit>();
+current[citizen] = default;
+LocationVisitLifecycle.RegisterArrival(citizen,building,100,ref visitors,ref counters,ref current);
+Check(!current.IsComponentEnabled(citizen),"Nonvisitor location does not enable CurrentVisit");
+visitors[building] = new(); counters[building] = default;
+LocationVisitLifecycle.RegisterArrival(citizen,building,100,ref visitors,ref counters,ref current);
+Check(visitors[building].Length == 1 && visitors[building][0].m_Visitor == citizen,"Arrival adds the actual citizen once");
+Check(current.IsComponentEnabled(citizen),"Visitor arrival enables CurrentVisit");
+Check(counters[building].m_CurrentMonthVisitors == 1 && counters[building].m_CurrentYearVisitors == 1,"Arrival increments both native visitor totals");
+Check(counters[building].m_FirstVisitFrame == 100,"Arrival records first visit frame");
+current.SetComponentEnabled(citizen,false);
+LocationVisitLifecycle.RegisterArrival(citizen,building,200,ref visitors,ref counters,ref current);
+Check(visitors[building].Length == 1 && counters[building].m_CurrentMonthVisitors == 1,"Duplicate arrival does not consume capacity or count twice");
+Check(current.IsComponentEnabled(citizen) && counters[building].m_FirstVisitFrame == 100,"Duplicate arrival restores visit state without replacing first frame");
+LocationVisitLifecycle.RegisterArrival(second,building,300,ref visitors,ref counters,ref current);
+Check(visitors[building].Length == 2 && counters[building].m_CurrentYearVisitors == 2,"Distinct visitors count separately");
+Check(!current.HasComponent(second),"Arrival does not invent a missing visit component");
+visitors[otherBuilding] = new();
+LocationVisitLifecycle.RegisterArrival(second,otherBuilding,400,ref visitors,ref counters,ref current);
+Check(visitors[otherBuilding].Length == 1 && !counters.HasComponent(otherBuilding),"Nonpark visitor locations work without park statistics");
+counters[building] = new() { m_CurrentMonthVisitors=2147483645,m_CurrentYearVisitors=2147483645,m_FirstVisitFrame=100 };
+LocationVisitLifecycle.RegisterArrival(new(3),building,500,ref visitors,ref counters,ref current);
+LocationVisitLifecycle.RegisterArrival(new(4),building,600,ref visitors,ref counters,ref current);
+Check(counters[building].m_CurrentMonthVisitors == 2147483646 && counters[building].m_CurrentYearVisitors == 2147483646,"Visitor totals saturate at native safety ceiling");
+
+var buildings = new ComponentLookup<CurrentBuilding>(); buildings[citizen] = new() { m_CurrentBuilding=building };
+var queue = new NativeQueue<VisitorLeftEvent>();
+LocationVisitLifecycle.NotifyLeaving(citizen,ref current,ref buildings,queue.AsParallelWriter());
+Check(queue.Count == 1,"Active visit departure queues cleanup before relocation");
+var departure = queue.Dequeue();
+Check(departure.m_Citizen == citizen && departure.m_Building == building,"Departure preserves old building identity");
+Check(current.IsComponentEnabled(citizen),"Departure defers component mutation to native consumer");
+current.SetComponentEnabled(citizen,false);
+LocationVisitLifecycle.NotifyLeaving(citizen,ref current,ref buildings,queue.AsParallelWriter());
+LocationVisitLifecycle.NotifyLeaving(second,ref current,ref buildings,queue.AsParallelWriter());
+Check(queue.Count == 0,"Nonvisitors and missing visit components do not produce false departures");
+current[second] = default; current.SetComponentEnabled(second,true);
+LocationVisitLifecycle.NotifyLeaving(second,ref current,ref buildings,queue.AsParallelWriter());
+Check(queue.Count == 0,"Missing current building cannot be misattributed to another destination");
+
+var leisure = new ComponentLookup<Leisure>(); var area = new ComponentLookup<AreaVisitor>(); var states = new ComponentLookup<LeisureState>();
+leisure[citizen] = new() { m_LastPossibleFrame=1000 }; area[citizen] = new() { m_VisitorEntity=stateEntity }; states[stateEntity] = default;
+area.SetComponentEnabled(citizen,true);
+Check(LocationVisitLifecycle.MayContinueRoundBeforeObligation(citizen,999,ref leisure,ref area,ref states),"Round can finish while the RT obligation deadline remains");
+Check(!LocationVisitLifecycle.MayContinueRoundBeforeObligation(citizen,1000,ref leisure,ref area,ref states),"Exact obligation deadline permits work/school dispatch");
+Check(!LocationVisitLifecycle.MayContinueRoundBeforeObligation(citizen,1001,ref leisure,ref area,ref states),"Expired round never suppresses work/school dispatch");
+area.SetComponentEnabled(citizen,false);
+Check(!LocationVisitLifecycle.MayContinueRoundBeforeObligation(citizen,999,ref leisure,ref area,ref states),"Ordinary leisure cannot pretend to be a district round");
+Check(!LocationVisitLifecycle.MayContinueRoundBeforeObligation(second,999,ref leisure,ref area,ref states),"Citizen without Leisure is not blocked from obligations");
+
+Check(AttractionMath.TourismContribution(0) == 0 && AttractionMath.TourismContribution(100) == 1,"Ordinary tourism scaling retained");
+Check(AttractionMath.TourismContribution(100000) == 1000000,"Large special-event attraction has a positive nonoverflowed tourism contribution");
+Check(float.IsFinite(AttractionMath.TourismContribution(int.MaxValue)) && AttractionMath.TourismContribution(int.MaxValue) > 0,"Maximum attraction remains finite and nonnegative");
+Check(AttractionMath.TourismContribution(50000) > AttractionMath.TourismContribution(40000),"Event attractiveness remains monotonic across former integer-overflow boundary");
+Console.WriteLine($"PASS: {checks} travel-lifecycle regression checks (production helpers, engine contract doubles).");

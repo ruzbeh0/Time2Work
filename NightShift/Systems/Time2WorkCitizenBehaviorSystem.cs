@@ -1,4 +1,4 @@
-﻿using Colossal.Entities;
+using Colossal.Entities;
 using Colossal.Mathematics;
 using Game;
 using Game.Agents;
@@ -48,6 +48,10 @@ namespace Time2Work
         private EntityQuery m_OutsideConnectionQuery;
         private EntityQuery m_EconomyParameterQuery;
         private EntityQuery m_LeisureParameterQuery;
+        private EntityQuery m_LeisureConfigQuery;
+        private EntityQuery m_SpecialEventsQuery;
+        private AreaVisitorEventSystem m_AreaVisitorEventSystem;
+        private LocationVisitorSystem m_LocationVisitorSystem;
         private EntityQuery m_ParkingParametersQuery;
         private EntityQuery m_TimeDataQuery;
         private EntityQuery m_PopulationQuery;
@@ -254,6 +258,15 @@ namespace Time2Work
             this.m_ParallelCarReserveQueue = this.m_CarReserveQueue.AsParallelWriter();
             this.m_EconomyParameterQuery = this.GetEntityQuery(ComponentType.ReadOnly<EconomyParameterData>());
             this.m_LeisureParameterQuery = this.GetEntityQuery(ComponentType.ReadOnly<LeisureParametersData>());
+            m_LeisureConfigQuery = GetEntityQuery(new EntityQueryDesc
+            {
+                All = new[] { ComponentType.ReadOnly<LeisureConfigData>() },
+                Options = EntityQueryOptions.IncludeSystems
+            });
+            m_AreaVisitorEventSystem = World.GetOrCreateSystemManaged<AreaVisitorEventSystem>();
+            m_LocationVisitorSystem = World.GetOrCreateSystemManaged<LocationVisitorSystem>();
+            m_SpecialEventsQuery = GetEntityQuery(ComponentType.ReadOnly<SpecialEventData>(),
+                ComponentType.Exclude<Deleted>(), ComponentType.Exclude<Temp>());
             this.m_ParkingParametersQuery = this.GetEntityQuery(ComponentType.ReadOnly<ParkingParametersData>());
             this.m_PopulationQuery = this.GetEntityQuery(ComponentType.ReadOnly<Population>());
             this.m_CitizenQuery = this.GetEntityQuery(new EntityQueryDesc()
@@ -284,6 +297,7 @@ namespace Time2Work
             this.RequireForUpdate(this.m_CitizenQuery);
             this.RequireForUpdate(this.m_EconomyParameterQuery);
             this.RequireForUpdate(this.m_LeisureParameterQuery);
+            RequireForUpdate(m_LeisureConfigQuery);
             this.RequireForUpdate(this.m_TimeDataQuery);
             this.RequireForUpdate(this.m_PopulationQuery);
             this.m_daytype = WeekSystem.currentDayOfTheWeek;
@@ -321,7 +335,13 @@ namespace Time2Work
 
             var now = m_TimeSystem.GetCurrentDateTime();
             float normalizedTime = this.m_TimeSystem.normalizedTime;
-            bool specialEventActive = SpecialEventSystem.IsEventActive(normalizedTime);
+            bool specialEventActive = false;
+            int eventDay = Time2WorkTimeSystem.GetDay(m_SimulationSystem.frameIndex,
+                m_TimeDataQuery.GetSingleton<Game.Common.TimeData>(), Time2WorkTimeSystem.kTicksPerDay);
+            using (var events = m_SpecialEventsQuery.ToComponentDataArray<SpecialEventData>(Allocator.Temp))
+                foreach (var specialEvent in events)
+                    if (SpecialEventAttendancePolicy.IsDemandWindow(in specialEvent, eventDay, normalizedTime))
+                    { specialEventActive = true; break; }
 
             this.m_daytype = WeekSystem.currentDayOfTheWeek;
             JobHandle outJobHandle;
@@ -383,6 +403,12 @@ namespace Time2Work
                 out outJobHandle),
                 m_EconomyParameters = this.m_EconomyParameterQuery.GetSingleton<EconomyParameterData>(),
                 m_LeisureParameters = this.m_LeisureParameterQuery.GetSingleton<LeisureParametersData>(),
+                m_LeisureConfig = m_LeisureConfigQuery.GetSingleton<LeisureConfigData>(),
+                m_AreaVisitorEventQueue = m_AreaVisitorEventSystem.GetEventWriter(out var visitorDeps),
+                m_VisitorLeftQueue = m_LocationVisitorSystem.GetEventWriter(out var locationDeps),
+                m_AreaVisitorType = GetComponentTypeHandle<AreaVisitor>(true),
+                m_LeisureStates = GetComponentLookup<LeisureState>(true),
+                m_CurrentVisits = GetComponentLookup<CurrentVisit>(true),
                 m_MaxParkingSearchDistance = maxParkingSearchDistance,
                 m_CommandBuffer = this.m_EndFrameBarrier.CreateCommandBuffer().AsParallelWriter(),
                 m_UpdateFrameIndex = frameWithInterval,
@@ -437,11 +463,13 @@ namespace Time2Work
             this.m_CitizenQuery,
             JobHandle.CombineDependencies(
                     previousCarReserveWriters,
-                    JobHandle.CombineDependencies(this.Dependency, outJobHandle)));
+                    JobHandle.CombineDependencies(this.Dependency, JobHandle.CombineDependencies(outJobHandle, visitorDeps, locationDeps))));
 
             JobHandle disposeOutsideConnections = jobData.m_OutsideConnectionEntities.Dispose(jobHandle1);
 
             this.m_EndFrameBarrier.AddJobHandleForProducer(jobHandle1);
+            m_AreaVisitorEventSystem.AddJobHandleForProducer(jobHandle1);
+            m_LocationVisitorSystem.AddJobHandleForProducer(jobHandle1);
 
             JobHandle carReserveInputDeps = JobHandle.CombineDependencies(previousCarReserveWriters, jobHandle1);
 
@@ -765,6 +793,12 @@ namespace Time2Work
             public BufferTypeHandle<TripNeeded> m_TripType;
             [ReadOnly]
             public ComponentTypeHandle<Leisure> m_LeisureType;
+            [ReadOnly] public ComponentTypeHandle<AreaVisitor> m_AreaVisitorType;
+            [ReadOnly] public ComponentLookup<LeisureState> m_LeisureStates;
+            [ReadOnly] public ComponentLookup<CurrentVisit> m_CurrentVisits;
+            public LeisureConfigData m_LeisureConfig;
+            public NativeQueue<AreaVisitorEvent>.ParallelWriter m_AreaVisitorEventQueue;
+            public NativeQueue<VisitorLeftEvent>.ParallelWriter m_VisitorLeftQueue;
             [NativeDisableParallelForRestriction]
             public ComponentLookup<HouseholdNeed> m_HouseholdNeeds;
             [NativeDisableParallelForRestriction]
@@ -911,6 +945,8 @@ namespace Time2Work
                     return false;
                 if (currentBuilding == home)
                 {
+                    if (m_CurrentVisits.HasComponent(entity) && m_CurrentVisits.IsComponentEnabled(entity))
+                        m_VisitorLeftQueue.Enqueue(new VisitorLeftEvent { m_Citizen = entity, m_Building = currentBuilding });
                     this.m_CommandBuffer.AddComponent<TravelPurpose>(index, entity, new TravelPurpose()
                     {
                         m_Purpose = Game.Citizens.Purpose.Sleeping
@@ -1308,15 +1344,18 @@ namespace Time2Work
                 else if (!flag)
                 {
                     LeisureSeekerCooldown componentData;
-                    if (this.m_LeisureSeekerCooldowns.TryGetComponent(citizenEntity, out componentData) && this.m_SimulationFrame < componentData.m_SimulationFrame + Time2WorkCitizenBehaviorSystem.kLeisureSeekerCooldownFrames)
+                    if (this.m_LeisureSeekerCooldowns.TryGetComponent(citizenEntity, out componentData) && this.m_SimulationFrame < componentData.m_EndFrame)
                         return false;
-                    int num = 128 - (int)citizenData.m_LeisureCounter;
-                    if (specialEvent)
+                    if (!LeisureCompatibility.MaySeek(in citizenData, in m_LeisureConfig, specialEvent,
+                        m_OutsideConnections.HasComponent(currentBuilding), out int num))
+                        return false;
+                    if (random.NextInt(math.max(1, this.m_LeisureParameters.m_LeisureRandomFactor)) > num)
                     {
-                        num += 15;
-                    }
-                    if (this.m_OutsideConnections.HasComponent(currentBuilding) || random.NextInt(this.m_LeisureParameters.m_LeisureRandomFactor) > num)
+                        var cooldown = new LeisureSeekerCooldown { m_EndFrame = m_SimulationFrame + kLeisureSeekerCooldownFrames };
+                        if (m_LeisureSeekerCooldowns.HasComponent(citizenEntity)) m_CommandBuffer.SetComponent(chunkIndex, citizenEntity, cooldown);
+                        else m_CommandBuffer.AddComponent(chunkIndex, citizenEntity, cooldown);
                         return false;
+                    }
                 }
                 int leisureProb = Time2WorkCitizenBehaviorSystem.kMinLeisurePossibility;
                 if (specialEvent)
@@ -1326,7 +1365,7 @@ namespace Time2Work
                 int num1 = math.min(leisureProb, Mathf.RoundToInt(200f / math.max(1f, math.sqrt(economyParameters.m_TrafficReduction * (float)population))));
                 if (!isTourist && !flag && random.NextInt(100) > num1)
                 {
-                    citizenData.m_LeisureCounter = byte.MaxValue;
+                    citizenData.SetLeisureCounter(15);
                     return true;
                 }
                 float x = this.GetTimeLeftUntilInterval(Time2WorkCitizenBehaviorSystem.GetSleepTime(citizenEntity, citizenData, ref economyParameters, ref this.m_Workers, ref this.m_Students, timeToWork, newyearseve, (int)dow)); ;
@@ -1356,16 +1395,17 @@ namespace Time2Work
                     }
                 }
                 if (isTourist)
-                    citizenData.m_LeisureCounter = (byte)0;
-                uint num2 = (uint)((double)x * ticksPerDay);
-                Leisure component = new Leisure()
-                {
-                    m_LastPossibleFrame = this.m_SimulationFrame + num2
-                };
+                    citizenData.SetLeisureCounter(0);
+                Leisure component = LeisureCompatibility.BeforeNextObligation(m_SimulationFrame, x, ticksPerDay);
                 this.m_CommandBuffer.AddComponent<Leisure>(chunkIndex, citizenEntity, component);
                 return true;
             }
 
+            private void StopLeisure(int sortKey, Entity citizen, Leisure leisure, AreaVisitorEventReason reason)
+            {
+                m_AreaVisitorEventQueue.Enqueue(LeisureCompatibility.Departure(citizen, leisure, reason));
+                m_CommandBuffer.RemoveComponent<Leisure>(sortKey, citizen);
+            }
             private void ReleaseCar(int chunkIndex, Entity citizen, Entity home)
             {
                 if (!this.m_CarKeepers.IsComponentEnabled(citizen))
@@ -1497,6 +1537,8 @@ namespace Time2Work
                 NativeArray<HouseholdMember> nativeArray3 = chunk.GetNativeArray<HouseholdMember>(ref this.m_HouseholdMemberType);
                 NativeArray<CurrentBuilding> nativeArray4 = chunk.GetNativeArray<CurrentBuilding>(ref this.m_CurrentBuildingType);
                 NativeArray<HealthProblem> nativeArray5 = chunk.GetNativeArray<HealthProblem>(ref this.m_HealthProblemType);
+                NativeArray<Leisure> leisureResults = chunk.GetNativeArray(ref m_LeisureType);
+                NativeArray<AreaVisitor> areaVisitors = chunk.GetNativeArray(ref m_AreaVisitorType);
                 BufferAccessor<TripNeeded> bufferAccessor = chunk.GetBufferAccessor<TripNeeded>(ref this.m_TripType);
                 bool flag1 = nativeArray5.Length > 0;
                 int population = this.m_PopulationData[this.m_PopulationEntity].m_Population;
@@ -1565,7 +1607,7 @@ namespace Time2Work
                                                     this.GoToOutsideConnection(entity1, household, currentBuilding, componentData2.m_Target, ref citizen, trips, Game.Citizens.Purpose.MovingAway, ref random);
                                                     if (chunk.Has<Leisure>(ref this.m_LeisureType))
                                                     {
-                                                        this.m_CommandBuffer.RemoveComponent<Leisure>(unfilteredChunkIndex, entity1);
+                                                        StopLeisure(unfilteredChunkIndex, entity1, leisureResults[index], AreaVisitorEventReason.LeaveCity);
                                                     }
                                                     if (this.m_Workers.HasComponent(entity1))
                                                     {
@@ -1621,7 +1663,7 @@ namespace Time2Work
                                                     {
                                                         if (chunk.Has<Leisure>(ref this.m_LeisureType))
                                                         {
-                                                            this.m_CommandBuffer.RemoveComponent<Leisure>(unfilteredChunkIndex, entity1);
+                                                            StopLeisure(unfilteredChunkIndex, entity1, leisureResults[index], AreaVisitorEventReason.HealthProblems);
                                                         }
                                                     }
                                                     else
@@ -1652,6 +1694,19 @@ namespace Time2Work
                                                             }
 
 
+                                                            bool onDistrictRound = leisureResults.Length > 0 && areaVisitors.Length > 0 &&
+                                                                m_SimulationFrame < leisureResults[index].m_LastPossibleFrame &&
+                                                                LeisureUtils.IsOnLeisureDistrictRound(true, chunk.IsComponentEnabled(ref m_AreaVisitorType, index), areaVisitors[index], ref m_LeisureStates);
+                                                            if (onDistrictRound && (dayOff || !workTime) &&
+                                                                !Time2WorkCitizenBehaviorSystem.IsSleepTime(entity1, citizen, ref m_EconomyParameters,
+                                                                    m_NormalizedTime, ref m_Workers, ref m_Students, time2Work,
+                                                                    out _, newyearseve, (int)dow))
+                                                            {
+                                                                // Complete a committed park round rather than replacing it
+                                                                // with an incidental errand. RT work and sleep still interrupt.
+                                                                nativeArray2[index] = citizen;
+                                                                continue;
+                                                            }
                                                             if (this.m_Workers.HasComponent(entity1) && !dayOff && workTime || this.m_Students.HasComponent(entity1) && workTime && !dayOff)
                                                             {
 
@@ -1696,7 +1751,7 @@ namespace Time2Work
                                                                         this.m_HouseholdNeeds[household] = householdNeed;
                                                                         if (chunk.Has<Leisure>(ref this.m_LeisureType))
                                                                         {
-                                                                            this.m_CommandBuffer.RemoveComponent<Leisure>(unfilteredChunkIndex, entity1);
+                                                                            StopLeisure(unfilteredChunkIndex, entity1, leisureResults[index], AreaVisitorEventReason.GoShopping);
                                                                         }
                                                                     }
                                                                     else
@@ -1709,7 +1764,7 @@ namespace Time2Work
                                                                 }
                                                                 if (chunk.Has<Leisure>(ref this.m_LeisureType))
                                                                 {
-                                                                    this.m_CommandBuffer.RemoveComponent<Leisure>(unfilteredChunkIndex, entity1);
+                                                                    StopLeisure(unfilteredChunkIndex, entity1, leisureResults[index], (m_Workers.HasComponent(entity1) ? AreaVisitorEventReason.GoWork : AreaVisitorEventReason.GoSchool));
                                                                 }
                                                             }
                                                             else
@@ -1718,7 +1773,7 @@ namespace Time2Work
                                                                 {
                                                                     if (chunk.Has<Leisure>(ref this.m_LeisureType))
                                                                     {
-                                                                        this.m_CommandBuffer.RemoveComponent<Leisure>(unfilteredChunkIndex, entity1);
+                                                                        StopLeisure(unfilteredChunkIndex, entity1, leisureResults[index], AreaVisitorEventReason.GoSleep);
                                                                     }
                                                                 }
                                                                 else
@@ -1755,7 +1810,7 @@ namespace Time2Work
                                                                                         this.m_HouseholdNeeds[household] = householdNeed;
                                                                                         if (chunk.Has<Leisure>(ref this.m_LeisureType))
                                                                                         {
-                                                                                            this.m_CommandBuffer.RemoveComponent<Leisure>(unfilteredChunkIndex, entity1);
+                                                                                            StopLeisure(unfilteredChunkIndex, entity1, leisureResults[index], AreaVisitorEventReason.GoShopping);
                                                                                             continue;
                                                                                         }
                                                                                         continue;
@@ -1792,7 +1847,7 @@ namespace Time2Work
                                                                                     this.m_HouseholdNeeds[household] = householdNeed;
                                                                                     if (chunk.Has<Leisure>(ref this.m_LeisureType))
                                                                                     {
-                                                                                        this.m_CommandBuffer.RemoveComponent<Leisure>(unfilteredChunkIndex, entity1);
+                                                                                        StopLeisure(unfilteredChunkIndex, entity1, leisureResults[index], AreaVisitorEventReason.GoShopping);
                                                                                         continue;
                                                                                     }
                                                                                     continue;

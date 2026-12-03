@@ -84,7 +84,6 @@ namespace Time2Work.Systems
         private RawValueBinding m_uiResults;
         private RawValueBinding m_uiTransfersResults;
 
-        private NativeArray<SpecialEventInfo> m_Results; // final results, will be filled via jobs and then written as output
         private List<SpecialEventInfo> m_ValidResults = new();
 
 
@@ -123,12 +122,6 @@ namespace Time2Work.Systems
 
             AddBinding(new TriggerBinding<Entity>(group, "NavigateTo", NavigateTo));
 
-            if (m_Results.IsCreated)
-                m_Results.Dispose();
-
-            int count = SpecialEventSystem.numberEvents;
-            m_Results = new NativeArray<SpecialEventInfo>(count, Allocator.Persistent);
-
         }
 
         protected override void OnUpdate()
@@ -156,14 +149,6 @@ namespace Time2Work.Systems
             }
 
             m_ValidResults.Clear();
-
-            // Resize output buffer if SpecialEventSystem changed count
-            if (!m_Results.IsCreated || m_Results.Length != nEvents)
-            {
-                if (m_Results.IsCreated) m_Results.Dispose();
-                m_Results = new NativeArray<SpecialEventInfo>(nEvents, Allocator.Persistent);
-                Mod.log.Info($"Reallocated m_Results with new count: {nEvents}");
-            }
 
             // We'll keep track of unique locations for today to avoid duplicates
             var prefabSystem = World.GetOrCreateSystemManaged<PrefabSystem>();
@@ -216,7 +201,7 @@ namespace Time2Work.Systems
                 if (endM == 60) { endM = 0; endH = (endH + 1) % 24; }
 
                 // Write UI row
-                if (n < m_Results.Length)
+                if (n < nEvents)
                 {
                     var info = new SpecialEventInfo
                     {
@@ -228,7 +213,6 @@ namespace Time2Work.Systems
                         event_location = location
                     };
 
-                    m_Results[n] = info;
                     m_ValidResults.Add(info);
                     n++;
 
@@ -277,8 +261,6 @@ namespace Time2Work.Systems
         {
             _cameraUpdateSystem = null;
             LatestEventLocations.Clear();
-            if (m_Results.IsCreated)
-                m_Results.Dispose();
             base.OnDestroy();
         }
 

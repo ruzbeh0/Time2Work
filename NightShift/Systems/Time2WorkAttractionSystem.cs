@@ -1,5 +1,6 @@
 ﻿using Game;
 using Game.Buildings;
+using Game.Areas;
 using Game.Common;
 using Game.Prefabs;
 using Game.Tools;
@@ -27,6 +28,7 @@ namespace Time2Work.Systems
         private TerrainSystem m_TerrainSystem;
         private EntityQuery m_BuildingGroup;
         private EntityQuery m_SettingsQuery;
+        private EntityQuery m_LeisureConfigQuery;
         private Time2WorkAttractionSystem.TypeHandle __TypeHandle;
         EndFrameBarrier m_EndFrameBarrier;
         private Setting.DTSimulationEnum m_daytype;
@@ -57,6 +59,11 @@ namespace Time2Work.Systems
             this.m_TerrainAttractivenessSystem = this.World.GetOrCreateSystemManaged<TerrainAttractivenessSystem>();
             this.m_TerrainSystem = this.World.GetOrCreateSystemManaged<TerrainSystem>();
             this.m_SettingsQuery = this.GetEntityQuery(ComponentType.ReadOnly<AttractivenessParameterData>());
+            m_LeisureConfigQuery = GetEntityQuery(new EntityQueryDesc
+            {
+                All = new[] { ComponentType.ReadOnly<LeisureConfigData>() },
+                Options = EntityQueryOptions.IncludeSystems
+            });
             this.m_BuildingGroup = this.GetEntityQuery(new EntityQueryDesc()
             {
                 All = new ComponentType[3]
@@ -102,7 +109,12 @@ namespace Time2Work.Systems
                 m_AttractionDatas = InternalCompilerInterface.GetComponentLookup<AttractionData>(ref this.__TypeHandle.__Game_Prefabs_AttractionData_RO_ComponentLookup, ref this.CheckedStateRef),
                 m_ParkDatas = InternalCompilerInterface.GetComponentLookup<ParkData>(ref this.__TypeHandle.__Game_Prefabs_ParkData_RO_ComponentLookup, ref this.CheckedStateRef),
                 m_PrefabRefData = InternalCompilerInterface.GetComponentLookup<PrefabRef>(ref this.__TypeHandle.__Game_Prefabs_PrefabRef_RO_ComponentLookup, ref this.CheckedStateRef),
-                m_SpecialEventData = this.__TypeHandle.__Game_Prefabs_SpecialEventData_RO_ComponentLookup,
+                m_SpecialEventData = GetComponentLookup<SpecialEventData>(true),
+                m_PlaceableZonedType = GetComponentTypeHandle<PlaceableZoned>(true),
+                m_OverlayDistrictContext = OverlayDistrictContext.Create(this),
+                m_LeisureProviderDatas = GetComponentLookup<LeisureProviderData>(true),
+                m_LeisureProfileDatas = GetComponentLookup<LeisureProfileData>(true),
+                m_LeisureConfig = m_LeisureConfigQuery.TryGetSingleton<LeisureConfigData>(out var leisureConfig) ? leisureConfig : default,
                 m_TerrainMap = this.m_TerrainAttractivenessSystem.GetData(true, out dependencies),
                 m_HeightData = this.m_TerrainSystem.GetHeightData(),
                 m_Parameters = this.m_SettingsQuery.GetSingleton<AttractivenessParameterData>(),
@@ -150,6 +162,11 @@ namespace Time2Work.Systems
         [BurstCompile]
         private struct AttractivenessJob : IJobChunk
         {
+            [ReadOnly] public ComponentTypeHandle<PlaceableZoned> m_PlaceableZonedType;
+            [ReadOnly] public OverlayDistrictContext m_OverlayDistrictContext;
+            [ReadOnly] public ComponentLookup<LeisureProviderData> m_LeisureProviderDatas;
+            [ReadOnly] public ComponentLookup<LeisureProfileData> m_LeisureProfileDatas;
+            public LeisureConfigData m_LeisureConfig;
             public EntityTypeHandle m_EntityType;
             public EntityCommandBuffer.ParallelWriter ecb;
             public ComponentTypeHandle<AttractivenessProvider> m_AttractivenessType;
@@ -204,7 +221,7 @@ namespace Time2Work.Systems
                 NativeArray<Game.Objects.Transform> nativeArray4 = chunk.GetNativeArray<Game.Objects.Transform>(ref this.m_TransformType);
                 BufferAccessor<InstalledUpgrade> bufferAccessor2 = chunk.GetBufferAccessor<InstalledUpgrade>(ref this.m_InstalledUpgradeType);
 
-                bool flag = chunk.Has<Signature>(ref this.m_SignatureType);
+                bool flag = chunk.Has(ref m_PlaceableZonedType);
 
                 for (int index = 0; index < chunk.Count; ++index)
                 {
@@ -220,17 +237,16 @@ namespace Time2Work.Systems
                     {
                         UpgradeUtils.CombineStats<AttractionData>(ref data, bufferAccessor2[index], ref this.m_PrefabRefData, ref this.m_AttractionDatas);
                     }
-                    float attractiveness = (float)data.m_Attractiveness;
+                    var installedUpgrades = bufferAccessor2.Length != 0 ? bufferAccessor2[index] : default;
+                    float attractiveness = AttractionSystem.GetTransferredAttractiveness(ent, prefab,
+                        data.m_Attractiveness, installedUpgrades, in m_OverlayDistrictContext,
+                        ref m_PrefabRefData, ref m_LeisureProviderDatas, ref m_LeisureProfileDatas,
+                        in m_LeisureConfig);
                     if (!flag)
                         attractiveness *= BuildingUtils.GetEfficiency(bufferAccessor1, index);
 
                     if (chunk.Has<Game.Buildings.Park>(ref this.m_ParkType) && this.m_ParkDatas.HasComponent(prefab))
                     {
-                        Game.Buildings.Park park = nativeArray3[index];
-                        
-                        ParkData parkData = this.m_ParkDatas[prefab];
-                        float num = parkData.m_MaintenancePool > (short)0 ? (float)park.m_Maintenance / (float)parkData.m_MaintenancePool : 1f;
-                        attractiveness *= (float)(0.800000011920929 + 0.20000000298023224 * (double)num);
                         isPark = true;
                     }
 
@@ -266,6 +282,10 @@ namespace Time2Work.Systems
                             }
                         }
                     }
+                    float touristAttractivenessFactor = 1f;
+                    OverlayDistrictUtils.ApplyModifier(ref touristAttractivenessFactor, ent,
+                        DistrictModifierType.TouristAttractiveness, in m_OverlayDistrictContext);
+                    attractiveness *= touristAttractivenessFactor;
                     AttractivenessProvider attractivenessProvider = new AttractivenessProvider()
                     {
                         m_Attractiveness = Mathf.RoundToInt(attractiveness)

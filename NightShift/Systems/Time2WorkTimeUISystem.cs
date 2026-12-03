@@ -2,10 +2,12 @@
 using Colossal.Serialization.Entities;
 using Colossal.UI.Binding;
 using Game.Common;
+using Game.Input;
 using Game.Prefabs;
 using Game.Rendering;
 using Game.Simulation;
 using Game.UI;
+using Game.UI.InGame;
 using System;
 using System.Net.NetworkInformation;
 using System.Runtime.CompilerServices;
@@ -23,9 +25,12 @@ namespace Time2Work
         private SimulationSystem m_SimulationSystem;
         private Time2WorkTimeSystem m_TimeSystem;
         private LightingSystem m_LightingSystem;
+        private GameScreenUISystem m_ScreenUISystem;
         private EntityQuery m_TimeSettingsQuery;
         private EntityQuery m_TimeDataQuery;
         private EventBinding<bool> m_SimulationPausedBarrierBinding;
+        private EventBinding<bool> m_SimulationSpeedModeBarrierBinding;
+        private InputBarrier m_NavigationBarrier;
         private float m_SpeedBeforePause = 1f;
         private bool m_UnpausedBeforeForcedPause;
         private bool m_HasFocus = true;
@@ -37,6 +42,7 @@ namespace Time2Work
             this.m_SimulationSystem = this.World.GetOrCreateSystemManaged<SimulationSystem>();
             this.m_TimeSystem = this.World.GetOrCreateSystemManaged<Time2WorkTimeSystem>();
             this.m_LightingSystem = this.World.GetOrCreateSystemManaged<LightingSystem>();
+            this.m_ScreenUISystem = this.World.GetOrCreateSystemManaged<GameScreenUISystem>();
             this.m_TimeSettingsQuery = this.GetEntityQuery(ComponentType.ReadOnly<TimeSettingsData>());
             this.m_TimeDataQuery = this.GetEntityQuery(ComponentType.ReadOnly<TimeData>());
             this.AddUpdateBinding((IUpdateBinding)new GetterValueBinding<Time2WorkTimeUISystem.TimeSettings>("time", "timeSettings", (Func<Time2WorkTimeUISystem.TimeSettings>)(() =>
@@ -70,7 +76,9 @@ namespace Time2Work
             }), (IWriter<LightingSystem.State>)new DelegateWriter<LightingSystem.State>((WriterDelegate<LightingSystem.State>)((writer, value) => writer.Write((int)value)))));
             this.AddUpdateBinding((IUpdateBinding)new GetterValueBinding<bool>("time", "simulationPaused", (Func<bool>)(() => (double)this.m_SimulationSystem.selectedSpeed == 0.0)));
             this.AddUpdateBinding((IUpdateBinding)new GetterValueBinding<int>("time", "simulationSpeed", (Func<int>)(() => Time2WorkTimeUISystem.SpeedToIndex(this.IsPaused() ? this.m_SpeedBeforePause : this.m_SimulationSystem.selectedSpeed))));
+            this.AddUpdateBinding(new GetterValueBinding<bool>("time", "speedModeStateActive", GetSpeedModeStateActive));
             this.AddBinding((IBinding)(this.m_SimulationPausedBarrierBinding = new EventBinding<bool>("time", "simulationPausedBarrier")));
+            this.AddBinding(this.m_SimulationSpeedModeBarrierBinding = new EventBinding<bool>("time", "simulationSpeedModeBarrier"));
             this.AddBinding((IBinding)new TriggerBinding<bool>("time", "setSimulationPaused", (Action<bool>)(paused =>
             {
                 if (!this.pausedBarrierActive)
@@ -95,7 +103,17 @@ namespace Time2Work
                 }
             })));
             PlatformManager.instance.onAppStateChanged += HandleAppStateChanged;
+            InputManager.instance.EventActiveDeviceDisconnected += OnActiveDeviceDisconnected;
+            m_NavigationBarrier = InputManager.instance.CreateMapBarrier("Navigation", "RealisticTrips.TimeUISystem");
         }
+
+        private void OnActiveDeviceDisconnected()
+        {
+            if (m_ScreenUISystem != null && !m_ScreenUISystem.isMenuActive)
+                SetSimulationPaused(true);
+        }
+
+        public bool GetSpeedModeStateActive() => speedModeBarrierActive;
 
         private void HandleAppStateChanged(IPlatformServiceIntegration psi, AppState state)
         {
@@ -120,6 +138,8 @@ namespace Time2Work
         protected override void OnDestroy()
         {
             PlatformManager.instance.onAppStateChanged -= HandleAppStateChanged;
+            InputManager.instance.EventActiveDeviceDisconnected -= OnActiveDeviceDisconnected;
+            m_NavigationBarrier?.Dispose();
             base.OnDestroy();
         }
 
@@ -148,6 +168,7 @@ namespace Time2Work
                 }
                 this.m_UnpausedBeforeForcedPause = false;
             }
+            m_NavigationBarrier.blocked = speedModeBarrierActive;
         }
 
         private Time2WorkTimeUISystem.TimeSettings GetTimeSettings()
@@ -226,6 +247,7 @@ namespace Time2Work
         }
 
         private bool pausedBarrierActive => this.m_SimulationPausedBarrierBinding.observerCount > 0;
+        private bool speedModeBarrierActive => this.m_SimulationSpeedModeBarrierBinding.observerCount > 0;
 
         private static float IndexToSpeed(int index) => Mathf.Pow(2f, (float)Mathf.Clamp(index, 0, 2));
 

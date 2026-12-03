@@ -1,4 +1,4 @@
-﻿
+
 using Colossal.Collections;
 using Colossal.Entities;
 using Game;
@@ -42,6 +42,7 @@ namespace Time2Work
         private ResourceSystem m_ResourceSystem;
         private CityStatisticsSystem m_CityStatisticsSystem;
         private EndFrameBarrier m_EndFrameBarrier;
+        private LocationVisitorSystem m_LocationVisitorSystem;
         private EntityQuery m_ArrivedGroup;
         private EntityQuery m_StuckGroup;
         private EntityQuery m_ShoppingGroup;
@@ -67,6 +68,7 @@ namespace Time2Work
             this.m_ResourceSystem = this.World.GetOrCreateSystemManaged<ResourceSystem>();
             this.m_CityStatisticsSystem = this.World.GetOrCreateSystemManaged<CityStatisticsSystem>(); 
             this.m_EndFrameBarrier = this.World.GetOrCreateSystemManaged<EndFrameBarrier>();
+            m_LocationVisitorSystem = World.GetOrCreateSystemManaged<LocationVisitorSystem>();
             this.m_ArrivedGroup = this.GetEntityQuery(new EntityQueryDesc()
             {
                 All = new ComponentType[4]
@@ -122,6 +124,7 @@ namespace Time2Work
 
             Time2WorkCitizenTravelPurposeSystem.CitizenArriveJob jobData = new Time2WorkCitizenTravelPurposeSystem.CitizenArriveJob()
             {
+                m_LocationVisitors = GetBufferLookup<LocationVisitor>(true),
                 m_EntityType = InternalCompilerInterface.GetEntityTypeHandle(ref this.__TypeHandle.__Unity_Entities_Entity_TypeHandle, ref this.CheckedStateRef),
                 m_CurrentBuildingType = InternalCompilerInterface.GetComponentTypeHandle<CurrentBuilding>(ref this.__TypeHandle.__Game_Citizens_CurrentBuilding_RO_ComponentTypeHandle, ref this.CheckedStateRef),
                 m_TravelPurposeType = InternalCompilerInterface.GetComponentTypeHandle<TravelPurpose>(ref this.__TypeHandle.__Game_Citizens_TravelPurpose_RW_ComponentTypeHandle, ref this.CheckedStateRef),
@@ -223,6 +226,11 @@ namespace Time2Work
             
             JobHandle jobHandle1 = new Time2WorkCitizenTravelPurposeSystem.ArriveJob()
             {
+                m_LocationVisitors = GetBufferLookup<LocationVisitor>(),
+                m_ParkVisitorCounters = GetComponentLookup<ParkVisitorCounter>(),
+                m_CurrentVisits = GetComponentLookup<CurrentVisit>(),
+                m_SocialTrips = GetComponentLookup<SocialTripData>(true),
+                m_FrameIndex = m_SimulationSystem.frameIndex,
                 m_CitizenPresenceData = InternalCompilerInterface.GetComponentLookup<CitizenPresence>(ref this.__TypeHandle.__Game_Buildings_CitizenPresence_RW_ComponentLookup, ref this.CheckedStateRef),
                 m_Patients = InternalCompilerInterface.GetBufferLookup<Patient>(ref this.__TypeHandle.__Game_Buildings_Patient_RW_BufferLookup, ref this.CheckedStateRef),
                 m_Occupants = InternalCompilerInterface.GetBufferLookup<Occupant>(ref this.__TypeHandle.__Game_Buildings_Occupant_RW_BufferLookup, ref this.CheckedStateRef),
@@ -250,6 +258,9 @@ namespace Time2Work
             Time2WorkCitizenTravelPurposeSystem.CitizenStuckJob stuckJob =
                 new Time2WorkCitizenTravelPurposeSystem.CitizenStuckJob()
                 {
+                    m_CurrentVisits = GetComponentLookup<CurrentVisit>(true),
+                    m_CurrentBuildings = GetComponentLookup<CurrentBuilding>(true),
+                    m_VisitorLeftQueue = m_LocationVisitorSystem.GetEventWriter(out var visitorDeps),
                     m_EntityType = InternalCompilerInterface.GetEntityTypeHandle(
                         ref this.__TypeHandle.__Unity_Entities_Entity_TypeHandle,
                         ref this.CheckedStateRef),
@@ -292,7 +303,8 @@ namespace Time2Work
                 outJobHandle1,
                 outJobHandle2,
                 jobHandle1,
-                this.Dependency);
+                this.Dependency,
+                visitorDeps);
 
             JobHandle jobHandle2 =
                 stuckJob.ScheduleParallel<Time2WorkCitizenTravelPurposeSystem.CitizenStuckJob>(
@@ -300,6 +312,7 @@ namespace Time2Work
                     stuckDeps);
 
             this.m_EndFrameBarrier.AddJobHandleForProducer(jobHandle2);
+            m_LocationVisitorSystem.AddJobHandleForProducer(jobHandle2);
 
             JobHandle disposeServiceBuildings = serviceBuildings.Dispose(jobHandle2);
             JobHandle disposeOutsideConnections = outsideConnections.Dispose(jobHandle2);
@@ -545,6 +558,7 @@ namespace Time2Work
         [BurstCompile]
         private struct CitizenArriveJob : IJobChunk
         {
+            [ReadOnly] public BufferLookup<LocationVisitor> m_LocationVisitors;
             [ReadOnly]
             public EntityTypeHandle m_EntityType;
             [ReadOnly]
@@ -696,7 +710,7 @@ namespace Time2Work
                         {
                             //If CitizenSchedule hasn't been created yet, use old code
                             Citizen citizen = this.m_Citizens[entity];
-                            if (!Time2WorkCitizenBehaviorSystem.IsSleepTime(entity, citizen, ref this.m_EconomyParameters, this.m_NormalizedTime, ref this.m_Workers, ref this.m_Students, lunch_break_pct, school_start_time, school_end_time, work_start_time, work_end_time, delayFactor, ticksPerDay, part_time_prob, commute_top10, overtime, part_time_reduction,newyearseve,dow))
+                            if (!this.IsSleepAllowed(entity) || !Time2WorkCitizenBehaviorSystem.IsSleepTime(entity, citizen, ref this.m_EconomyParameters, this.m_NormalizedTime, ref this.m_Workers, ref this.m_Students, lunch_break_pct, school_start_time, school_end_time, work_start_time, work_end_time, delayFactor, ticksPerDay, part_time_prob, commute_top10, overtime, part_time_reduction,newyearseve,dow))
                             {
                                 this.m_CommandBuffer.RemoveComponent<TravelPurpose>(unfilteredChunkIndex, entity);
 
@@ -726,14 +740,17 @@ namespace Time2Work
                         switch (travelPurpose.m_Purpose)
                         {
                             case Game.Citizens.Purpose.Leisure:
-                                //Mod.log.Info($"index: {entity.Index}, arrived leisure: {travelPurpose.m_Resource}");
+                                // Keep RT's ordinary-venue dwell clock, while the new
+                                // visitor protocol owns capacity and park/ride arrivals.
                                 Shopper shopper;
                                 if (this.m_Shopping.TryGetComponent(entity, out shopper))
                                 {
                                     shopper.duration += (m_NormalizedTime - shopper.start_time);
                                     this.m_CommandBuffer.SetComponent<Shopper>(unfilteredChunkIndex, entity, shopper);
-                                    //Mod.log.Info($"Shopper duration: {shopper.duration}, start time: {shopper.start_time}, current time: {m_NormalizedTime}");
                                 }
+                                if (nativeArray3.Length != 0 && m_LocationVisitors.HasBuffer(nativeArray3[index].m_CurrentBuilding))
+                                    m_ArriveQueue.Enqueue(new Arrive(entity, nativeArray3[index].m_CurrentBuilding, ArriveType.Visitor));
+                                m_CommandBuffer.RemoveComponent<TravelPurpose>(unfilteredChunkIndex, entity);
                                 continue;
                             case Game.Citizens.Purpose.None:
                             case Game.Citizens.Purpose.Exporting:
@@ -952,6 +969,7 @@ namespace Time2Work
                     }
 
                     shopping_time += (float)(GaussianRandom.NextGaussianDouble(random2) * random_factor * shopping_time);
+                    shopping_time = LeisureDemandPolicy.StayDuration(shopping_time);
                     float duration = this.m_NormalizedTime + shopping_time;
                     if (duration > 1)
                     {
@@ -1097,6 +1115,10 @@ namespace Time2Work
                 NativeArray<Entity> nativeArray1 = chunk.GetNativeArray(this.m_EntityType);
                 NativeArray<TravelPurpose> nativeArray2 = chunk.GetNativeArray<TravelPurpose>(ref this.m_TravelPurposeType);
 
+                // Component presence is uniform within a chunk. Keep the stable
+                // job layout and scheduler; no per-citizen transport lookup.
+                bool hasTransport = chunk.Has<CurrentTransport>();
+                NativeArray<CurrentBuilding> locations = chunk.GetNativeArray(ref this.m_CurrentBuildingType);
                 for (int index = 0; index < chunk.Count; ++index)
                 {
 
@@ -1107,7 +1129,9 @@ namespace Time2Work
                     if (this.m_Shopping.TryGetComponent(entity, out shopper))
                     {
                         float elapsed = GetElapsed(shopper.start_time, this.m_NormalizedTime);
-                        float plannedDuration = GetElapsed(shopper.start_time, shopper.duration);
+                        float plannedDuration = ShoppingDwellPolicy.CompletionDuration(shopper.start_time, shopper.duration,
+                            travelPurpose.m_Purpose == Game.Citizens.Purpose.Shopping || travelPurpose.m_Purpose == Game.Citizens.Purpose.CompanyShopping,
+                            locations.Length != 0 && locations[index].m_CurrentBuilding != Entity.Null, hasTransport);
                         if (elapsed >= plannedDuration)
                         {
                             bool hasPurchaseData = m_ShoppingPurchaseData.HasComponent(entity);
@@ -1199,11 +1223,17 @@ namespace Time2Work
             Resident,
             Worker,
             WakeUp,
+            Visitor,
         }
 
         [BurstCompile]
         private struct ArriveJob : IJob
         {
+            [ReadOnly] public ComponentLookup<SocialTripData> m_SocialTrips;
+            public BufferLookup<LocationVisitor> m_LocationVisitors;
+            public ComponentLookup<ParkVisitorCounter> m_ParkVisitorCounters;
+            public ComponentLookup<CurrentVisit> m_CurrentVisits;
+            public uint m_FrameIndex;
             public ComponentLookup<CitizenPresence> m_CitizenPresenceData;
             public BufferLookup<Patient> m_Patients;
             public BufferLookup<Occupant> m_Occupants;
@@ -1279,6 +1309,17 @@ namespace Time2Work
                             }
                             this.SetPresent(arrive);
                             break;
+                        case ArriveType.Visitor:
+                            bool track = true;
+                            if (m_SocialTrips.TryGetComponent(arrive.m_Citizen, out var social))
+                            {
+                                bool residence = m_HouseholdMembers.TryGetComponent(social.hostCitizen, out var member) &&
+                                    m_PropertyRenters.TryGetComponent(member.m_Household, out var home) && home.m_Property == arrive.m_Target;
+                                track = SocialTripCompletionPolicy.UsesVenueCapacity(social.tripType, residence);
+                            }
+                            if (track) LocationVisitLifecycle.RegisterArrival(arrive.m_Citizen, arrive.m_Target, m_FrameIndex,
+                                ref m_LocationVisitors, ref m_ParkVisitorCounters, ref m_CurrentVisits);
+                            break;
                         case Time2WorkCitizenTravelPurposeSystem.ArriveType.Worker:
                         case Time2WorkCitizenTravelPurposeSystem.ArriveType.WakeUp:
                             this.SetPresent(arrive);
@@ -1291,6 +1332,9 @@ namespace Time2Work
         [BurstCompile]
         private struct CitizenStuckJob : IJobChunk
         {
+            [ReadOnly] public ComponentLookup<CurrentVisit> m_CurrentVisits;
+            [ReadOnly] public ComponentLookup<CurrentBuilding> m_CurrentBuildings;
+            public NativeQueue<VisitorLeftEvent>.ParallelWriter m_VisitorLeftQueue;
             [ReadOnly]
             public EntityTypeHandle m_EntityType;
             [ReadOnly]
@@ -1334,6 +1378,11 @@ namespace Time2Work
                 {
                     Entity entity1 = nativeArray1[index];
                     Entity household = nativeArray2[index].m_Household;
+                    if (!m_Households.HasComponent(household))
+                    {
+                        m_CommandBuffer.AddComponent<Deleted>(unfilteredChunkIndex, entity1);
+                        continue;
+                    }
                     
                     
                     bool flag = (this.m_Households[household].m_Flags & HouseholdFlags.MovedIn) != HouseholdFlags.None && !this.m_MovingAways.HasComponent(household);
@@ -1382,6 +1431,7 @@ namespace Time2Work
                         if (entity2 != Entity.Null)
                         {
                             
+                            LocationVisitLifecycle.NotifyLeaving(entity1, ref m_CurrentVisits, ref m_CurrentBuildings, m_VisitorLeftQueue);
                             this.m_CommandBuffer.AddComponent<CurrentBuilding>(unfilteredChunkIndex, nativeArray1[index], new CurrentBuilding()
                             {
                                 m_CurrentBuilding = entity2

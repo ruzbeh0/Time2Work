@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserDataPath Condition="'$(UserDataPath)' == ''">$(LOCALAPPDATA)\..\LocalLow\Colossal Order\Cities Skylines II</UserDataPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Unity.Burst.Cecil"><HintPath>$(UserDataPath)\.cache\Modding\UnityModsProject\Library\PackageCache\com.unity.burst@1.8.23\.Runtime\Unity.Burst.Cecil.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Unity.Mathematics"><HintPath>C:\Program Files (x86)\Steam\steamapps\common\Cities Skylines II\Cities2_Data\Managed\Unity.Mathematics.dll</HintPath></Reference>
+    <Compile Include="../../NightShift/Utils/RemoteWorkPolicy.cs" Link="Production/RemoteWorkPolicy.cs" />
+    <Compile Include="../../NightShift/Utils/WorkAttendanceTracker.cs" Link="Production/WorkAttendanceTracker.cs" />
+    <Compile Include="../../NightShift/Utils/ScheduleDiagnosticSummary.cs" Link="Production/ScheduleDiagnosticSummary.cs" />
+    <Compile Include="../../NightShift/Utils/CitizenScheduleHelper.cs" Link="Production/CitizenScheduleHelper.cs" />
+  </ItemGroup>
+</Project>

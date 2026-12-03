@@ -1,3 +1,4 @@
+using Colossal.Entities;
 using Game.Buildings;
 using Game.Citizens;
 using Game.Common;
@@ -7,6 +8,8 @@ using Game.Tools;
 using System;
 using System.Reflection;
 using Time2Work.Components;
+using Time2Work.Systems;
+using Time2Work.Utils;
 using Unity.Entities;
 using Unity.Mathematics;
 
@@ -32,12 +35,15 @@ namespace Time2Work.Bridge
         Funeral = 15,
         HospitalVisit = 16,
         SchoolTroubleMeeting = 17,
-        PrisonVisit = 18
+        PrisonVisit = 18,
+        ElectionVote = 19,
+        ElectionVictoryParty = 20,
+        ElectionBribeMeeting = 21
     }
 
     public static class SocialTripsBridge
     {
-        public const int ApiVersion = 1;
+        public const int ApiVersion = 2;
         private static bool s_MacroResolved;
         private static Type s_MacroBridgeType;
         private static MethodInfo s_TryConvertLeisureTrip;
@@ -63,7 +69,7 @@ namespace Time2Work.Bridge
         private static NotifySocialTripStartedDelegate s_NotifySocialTripStartedDelegate;
         private static GetLeisureTripConversionChancePercentDelegate s_GetLeisureTripConversionChancePercentDelegate;
 
-        public static bool IsAvailable => true;
+        public static bool IsAvailable => Mod.m_Setting != null && World.DefaultGameObjectInjectionWorld != null;
 
         public static bool IsMacroProviderAvailable
         {
@@ -77,6 +83,51 @@ namespace Time2Work.Bridge
         public static int GetApiVersion()
         {
             return ApiVersion;
+        }
+
+        public static bool SupportsTripType(int tripType) => SocialTripCompletionPolicy.IsSupportedTripType(tripType);
+
+        // 0 absent, 1 queued, 2 travelling, 3 arrived/dwelling, 4 completed, 5 canceled.
+        public static int GetCivicTripStatus(Entity citizen, Entity target, int tripType)
+        {
+            var world = World.DefaultGameObjectInjectionWorld;
+            if (world == null || !RequiresCivicReceipt(tripType)) return 0;
+            var em = world.EntityManager;
+            if (!em.Exists(citizen)) return 0;
+            if (em.TryGetComponent<CivicTripOutcome>(citizen, out var result))
+            {
+                int status = result.GetStatus(target, tripType);
+                if (status != 0) return status;
+            }
+            if (em.TryGetComponent<SocialTripRequest>(citizen, out var pending) &&
+                pending.targetBuilding == target && pending.tripType == tripType) return 1;
+            if (em.TryGetComponent<SocialTripData>(citizen, out var active) &&
+                active.targetBuilding == target && active.tripType == tripType) return active.HasArrived ? 3 : 2;
+            return 0;
+        }
+
+        public static bool TryConsumeCivicTripCompletion(Entity citizen, Entity target, int tripType)
+        {
+            if (GetCivicTripStatus(citizen, target, tripType) != 4) return false;
+            World.DefaultGameObjectInjectionWorld.EntityManager.RemoveComponent<CivicTripOutcome>(citizen);
+            return true;
+        }
+
+        private static bool RequiresCivicReceipt(int tripType)
+            => tripType == (int)SocialTripTypeBridge.ElectionVote || tripType == (int)SocialTripTypeBridge.ElectionBribeMeeting;
+
+        internal static void RecordCivicTripOutcome(EntityManager em, Entity citizen, Entity target, int tripType, bool completed)
+        {
+            if (!RequiresCivicReceipt(tripType)) return;
+            var result = new CivicTripOutcome { version = 1, target = target, tripType = tripType, completed = completed };
+            if (em.HasComponent<CivicTripOutcome>(citizen)) em.SetComponentData(citizen, result);
+            else em.AddComponentData(citizen, result);
+        }
+
+        private static void ClearCivicTripOutcome(EntityManager em, Entity citizen, int tripType)
+        {
+            if (RequiresCivicReceipt(tripType) && em.HasComponent<CivicTripOutcome>(citizen))
+                em.RemoveComponent<CivicTripOutcome>(citizen);
         }
 
         public static int GetLeisureTripConversionChancePercent()
@@ -205,10 +256,42 @@ namespace Time2Work.Bridge
                    entityManager.Exists(targetBuilding) &&
                    entityManager.HasComponent<Citizen>(citizen) &&
                    entityManager.HasComponent<Building>(targetBuilding) &&
+                   !entityManager.HasComponent<Deleted>(targetBuilding) &&
+                   !entityManager.HasComponent<Temp>(targetBuilding) &&
+                   !entityManager.HasComponent<Destroyed>(targetBuilding) &&
                    entityManager.HasBuffer<TripNeeded>(citizen) &&
                    entityManager.HasComponent<CurrentBuilding>(citizen) &&
+                   !entityManager.HasComponent<Deleted>(citizen) &&
+                   !entityManager.HasComponent<Temp>(citizen) &&
+                   !entityManager.HasComponent<HealthProblem>(citizen) &&
+                   !entityManager.HasComponent<EngagedInActivity>(citizen) &&
+                   !(entityManager.HasComponent<AreaVisitor>(citizen) && entityManager.IsComponentEnabled<AreaVisitor>(citizen)) &&
+                   entityManager.GetBuffer<TripNeeded>(citizen).Length == 0 &&
+                   IsCitizenOutsideWorkHours(citizen) &&
                    !entityManager.HasComponent<TravelPurpose>(citizen) &&
                    !entityManager.HasComponent<SocialTripData>(citizen);
+        }
+
+        public static bool IsSocialVenueAvailable(Entity citizen, Entity targetBuilding)
+            => IsSocialVenueAvailable(citizen, targetBuilding, 1);
+
+        public static bool IsSocialVenueAvailable(Entity citizen, Entity targetBuilding, int participants)
+        {
+            var world = World.DefaultGameObjectInjectionWorld;
+            var admission = world?.GetExistingSystemManaged<SocialVenueAdmissionSystem>();
+            return Mod.m_Setting != null && admission != null && admission.IsAvailable(citizen, targetBuilding, participants);
+        }
+
+        internal static bool IsVenueVisit(EntityManager entities, Entity target, Entity host, int tripType)
+        {
+            // A residential floor in a mixed-use building is not the cafe below
+            // it. Care visits also do not consume that cafe's visitor capacity.
+            bool hostResidence = host != Entity.Null && entities.Exists(host) &&
+                entities.TryGetComponent<HouseholdMember>(host, out var member) &&
+                entities.Exists(member.m_Household) &&
+                entities.TryGetComponent<PropertyRenter>(member.m_Household, out var home) && home.m_Property == target;
+            return SocialTripCompletionPolicy.UsesVenueCapacity(tripType, hostResidence,
+                entities.HasComponent<AdminBuilding>(target));
         }
 
         public static bool IsCitizenOutsideWorkHours(Entity citizen)
@@ -229,23 +312,26 @@ namespace Time2Work.Bridge
             if (entityManager.HasComponent<TravelPurpose>(citizen))
             {
                 Purpose purpose = entityManager.GetComponentData<TravelPurpose>(citizen).m_Purpose;
-                if (purpose == Purpose.GoingToWork || purpose == Purpose.Working)
+                if (purpose == Purpose.GoingToWork || purpose == Purpose.Working ||
+                    purpose == Purpose.GoingToSchool || purpose == Purpose.Studying || purpose == Purpose.Sleeping)
                     return false;
             }
 
-            if (!entityManager.HasComponent<Worker>(citizen))
+            if (!entityManager.HasComponent<Worker>(citizen) && !entityManager.HasComponent<Game.Citizens.Student>(citizen))
                 return true;
 
             float timeOfDay = GetCurrentTimeOfDay(world);
             if (entityManager.HasComponent<CitizenSchedule>(citizen))
             {
                 CitizenSchedule schedule = entityManager.GetComponentData<CitizenSchedule>(citizen);
-                if (schedule.dayoff || schedule.go_to_work < 0f || schedule.end_work < 0f)
-                    return true;
-
-                return !IsInTimeRange(timeOfDay, schedule.go_to_work, schedule.end_work);
+                return SocialTripCompletionPolicy.IsFreeScheduledTime(timeOfDay, schedule.go_to_work, schedule.end_work,
+                    schedule.start_lunch, schedule.end_lunch, schedule.dayoff,
+                    entityManager.HasComponent<Worker>(citizen) && !entityManager.HasComponent<Game.Citizens.Student>(citizen));
             }
 
+            // A student's timetable is owned by RT's schedule system. Wait for
+            // it rather than inventing free time from a worker shift fallback.
+            if (entityManager.HasComponent<Game.Citizens.Student>(citizen)) return false;
             Worker worker = entityManager.GetComponentData<Worker>(citizen);
             switch (worker.m_Shift)
             {
@@ -271,7 +357,11 @@ namespace Time2Work.Bridge
                 return false;
 
             EntityManager entityManager = world.EntityManager;
-            if (!entityManager.Exists(citizen) ||
+            if (!CanRequestSocialTrip(citizen, targetBuilding) || !math.isfinite(durationMinutes) || !SupportsTripType(tripType) ||
+                (tripType == (int)SocialTripTypeBridge.ElectionBribeMeeting &&
+                    (hostCitizen == citizen || !CanRequestSocialTrip(hostCitizen, targetBuilding))) ||
+                (IsVenueVisit(entityManager, targetBuilding, hostCitizen, tripType) && !IsSocialVenueAvailable(citizen, targetBuilding)) ||
+                !entityManager.Exists(citizen) ||
                 !entityManager.Exists(targetBuilding) ||
                 !entityManager.HasComponent<Citizen>(citizen) ||
                 !entityManager.HasComponent<Building>(targetBuilding) ||
@@ -289,7 +379,7 @@ namespace Time2Work.Bridge
                 return false;
             }
 
-            float duration = Math.Max(10f, Math.Min(480f, durationMinutes)) / 1440f;
+            float duration = SocialTripCompletionPolicy.NormalizeDuration(durationMinutes);
             uint frame = 0;
             SimulationSystem simulationSystem = world.GetExistingSystemManaged<SimulationSystem>();
             if (simulationSystem != null)
@@ -314,13 +404,48 @@ namespace Time2Work.Bridge
                 if (existing.priority > priority)
                     return false;
 
+                ClearCivicTripOutcome(entityManager, citizen, tripType);
                 entityManager.SetComponentData(citizen, request);
             }
             else
             {
+                ClearCivicTripOutcome(entityManager, citizen, tripType);
                 entityManager.AddComponentData(citizen, request);
             }
 
+            world.GetExistingSystemManaged<SocialVenueAdmissionSystem>().RecordAccepted(citizen,
+                IsVenueVisit(entityManager, targetBuilding, hostCitizen, tripType) ? targetBuilding : Entity.Null);
+            return true;
+        }
+
+        // Paired political meetings reserve both people before either request is
+        // committed. An unavailable partner or a full venue never leaves one actor
+        // travelling alone after Elections' second request fails.
+        public static bool RequestElectionBribeMeetingPair(Entity first, Entity second, Entity targetBuilding,
+            float durationMinutes, int priority)
+        {
+            World world = World.DefaultGameObjectInjectionWorld;
+            if (world == null || first == second || !math.isfinite(durationMinutes) ||
+                !CanRequestSocialTrip(first, targetBuilding) || !CanRequestSocialTrip(second, targetBuilding)) return false;
+            var admission = world.GetExistingSystemManaged<SocialVenueAdmissionSystem>();
+            if (admission == null || !admission.IsPairAvailable(first, second, targetBuilding)) return false;
+            EntityManager em = world.EntityManager;
+            if ((em.TryGetComponent<SocialTripRequest>(first, out var firstPrevious) && firstPrevious.priority > priority) ||
+                (em.TryGetComponent<SocialTripRequest>(second, out var secondPrevious) && secondPrevious.priority > priority)) return false;
+            uint frame = world.GetExistingSystemManaged<SimulationSystem>()?.frameIndex ?? 0;
+            var firstRequest = new SocialTripRequest { version = 1, targetBuilding = targetBuilding,
+                hostCitizen = second, tripType = (int)SocialTripTypeBridge.ElectionBribeMeeting,
+                duration = SocialTripCompletionPolicy.NormalizeDuration(durationMinutes), priority = priority, requestedFrame = frame };
+            var secondRequest = firstRequest;
+            secondRequest.hostCitizen = first;
+            ClearCivicTripOutcome(em, first, firstRequest.tripType);
+            ClearCivicTripOutcome(em, second, secondRequest.tripType);
+            if (em.HasComponent<SocialTripRequest>(first)) em.SetComponentData(first, firstRequest);
+            else em.AddComponentData(first, firstRequest);
+            if (em.HasComponent<SocialTripRequest>(second)) em.SetComponentData(second, secondRequest);
+            else em.AddComponentData(second, secondRequest);
+            admission.RecordAccepted(first, targetBuilding);
+            admission.RecordAccepted(second, targetBuilding);
             return true;
         }
 
@@ -346,6 +471,9 @@ namespace Time2Work.Bridge
             {
                 return false;
             }
+
+            if (!IsCitizenOutsideWorkHours(hostCitizen) || entityManager.HasComponent<EngagedInActivity>(hostCitizen))
+                return false;
 
             CurrentBuilding currentBuilding = entityManager.GetComponentData<CurrentBuilding>(hostCitizen);
             if (currentBuilding.m_CurrentBuilding != targetBuilding)
@@ -437,6 +565,7 @@ namespace Time2Work.Bridge
             Entity hostCitizen,
             int tripType)
         {
+            if (tripType > (int)SocialTripTypeBridge.ElectionVote) return;
             EnsureMacroResolve();
             if (s_NotifySocialTripStarted == null)
                 return;

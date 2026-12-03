@@ -13,6 +13,7 @@ using Unity.Mathematics;
 
 namespace Time2Work.Systems
 {
+    [DisableAutoCreation]
     public partial class PersonalCarDebugSystem : GameSystemBase
     {
         private const uint kLogIntervalFrames = 4096;

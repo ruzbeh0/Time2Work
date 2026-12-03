@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <ManagedPath Condition="'$(ManagedPath)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Cities Skylines II\Cities2_Data\Managed</ManagedPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Unity.Mathematics"><HintPath>$(ManagedPath)\Unity.Mathematics.dll</HintPath><Private>true</Private></Reference>
+    <Compile Include="../../NightShift/Utils/LeisureDemandPolicy.cs" Link="Production/LeisureDemandPolicy.cs" />
+    <Compile Include="../../NightShift/Utils/ShoppingDwellPolicy.cs" Link="Production/ShoppingDwellPolicy.cs" />
+    <Compile Include="../../NightShift/Utils/WorkDiagnosticWatchlist.cs" Link="Production/WorkDiagnosticWatchlist.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,15 @@
+# Review fixes: civic visits and event maintenance
+
+Addresses suite review R02, R15 and R17. SocialTrips' companion R03 fix is documented in its own repository. Existing unlimited active Special Event attendance, physical ride limits, visitor protocol and work/school schedule priorities remain in place.
+
+The established SocialTrips API version remains 2 and meanings 1–19 are retained. Additive intents 20 (election victory gathering) and 21 (paired bribery meeting) are explicit: a civic gathering at an administrative building needs no leisure metadata, but one at a public leisure venue retains admission. Bribery requires public venue admission and both participants' presence throughout dwell; civic events do not implicitly flow into the routine SocialTrips friendship/chirp callback.
+
+`RequestElectionBribeMeetingPair` validates both actors, priority and group admission before committing either request. Group admission discounts both actors' own existing reservations/presence rather than counting the second actor twice. New accepted civic requests clear previous civic receipts.
+
+Voting and bribery use one serialized `CivicTripOutcome` component per participating citizen. It records version, target entity, trip intent and completion/cancellation. The native serializer remaps the target. Arrival is not completion; only full valid dwell produces a completed receipt. Work, school, health, failed requests and early departures cannot settle a vote/meeting. Elections consumes completed receipts once; both meeting receipts must exist before either is consumed. Completed visits can still be settled after the actor starts leaving, while the existing election closing deadline remains authoritative. These components are entity-owned rather than a growing static dictionary; they are consumed or replaced and disappear with their citizen.
+
+Special-event preparation now checks its daily cadence before materializing all providers or allocating the prefab-count dictionary. Structural order versions catch added/replaced providers and newly initialized event data even if counts stay equal. Election-day suppression clears the current schedule once, remains cheap while active, and invalidates preparation if lifted. Preload clears the owned snapshot, and today's valid serialized event schedules rebuild that snapshot without re-rolling their venues. Zero eligible venues mark the pass prepared until a structural change or the next day. A missed exact early-morning window can catch up later.
+
+New Year's Eve compares the actual custom year length with the clock's day-of-year; all 1–30 days/month settings can reach the branch. Preparation snapshots retain only the actual event count instead of unassigned zero-filled slots.
+
+Validation is recorded under the parent Repos workspace `.tmp/suite-fixes-20261126/events-social`. Standalone helpers and actual compiled consumer/provider contracts do not execute a Unity world, jobs, real UI, pathfinding journeys or save/load. Official builds are isolated; no installed build or publish XML is changed.

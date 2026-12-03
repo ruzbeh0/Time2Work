@@ -41,6 +41,7 @@ This section has some options to configure shopping and leisure behavior.
 * **Disable Early Shopping or Leisure:** This option will significantly reduce shopping and leisure trips happening between Midnight and 6 AM. With this option, those trips will mostly start between 8 to 10 AM.
 * **Vacation and Holiday System:** The vanilla game simulation works as a combination of a Weekday and a Weekend, with work and schools trips having a certain probability of not happening assuming that that cim is taking a day off. The vanilla probability is around 60% of not going to work or school. With vacation and holidays default settings, that probability will be around 30% for work trips.
 * **Average Shopping Time for each Resource:** This option allows the configure the average shopping time in minutes for each resource. In the vanilla game, cims take will shop in an instant, with this option they will take longer to shop.
+* **Leisure Crowding Forecast:** Destination choices consider planned incoming arrivals and conservative estimates of imminent departures. Distant arrivals count less toward near-term crowding, while unknown arrival times retain their full claim. This uses existing trip estimates without additional route searches. Actual visitor counts and physical ride limits remain in effect.
 
 ## School
 
@@ -83,6 +84,8 @@ Special events will happen at park facilities on specific times every day. The n
 * **Min Attraction** Each park facility has a different attraction level. For example, a small playground has much lower attraction than a soccer field. Changing the value of this option will increase or descrease the park facilities that can host events.
 * **Min and Max events by day of the week** Each day of the week can have a different number of events. The number of events is selected randomly based on the minimum and maximum values defined in these options.
 * **New Years Day**: On the last day of the year, there will be several special events happening at night and ending at midnight. The number of events can be changed in the mod's menu. 
+* **Ignore Event Visitor Capacity:** Enabled by default, this removes the venue attendance cap during an active Special Event. It applies only to the event venue; actual visitor tracking, crowding quality, ride-seat limits, fees, service availability and RT work/school commitments remain in effect.
+* **Event Visitor Capacity Multiplier:** When unlimited event attendance is disabled, this setting allows a bounded increase to the active event venue's attendance capacity. A value of 1 keeps the normal attendance limit.
 
 ## Percentage of Workers by Day Type and Work Type
 
@@ -130,20 +133,25 @@ There are also other four plots comparing the three day types: Weekday, Average 
 	<!--Link to the forum post where the mod can be discussed-->
 	<ForumLink Value="https://forum.paradoxplaza.com/forum/threads/time2work-mod.1655887/" />
 	<!--Version of the mod-->
-	<ModVersion Value="2.9.5" />
+	<ModVersion Value="3.0" />
 	<!--Recommended version of the base game to use the mod-->
-	<GameVersion Value="1.6.4f1" />
+	<GameVersion Value="1.7.*" />
 	<!--Dependency for the mod, can be set multiple times-->
 	<Dependency Id="75426" />
 	<Dependency Id="121812" />
 	<ChangeLog>
-* Fixed an unsafe special-event buffer lifetime issue by passing a stable event-state snapshot to citizen jobs.
-* Removed unused UI refresh requests that generated Time2Work.refresh warnings.
-* Fixed commercial and industrial workplaces incorrectly using city-services attendance settings.
-* Corrected school-level mapping so elementary, high-school, and higher-education students use the appropriate attendance and timetable settings.
-* Work and school attendance sliders now allow 0%.
-* Fixed age-related happiness compatibility with the Real Life mod when using longer days.
-* Rebuilt against Cities: Skylines II 1.6.4f1 and added checks for known incompatible leisure APIs.
+* Updated compatibility with game version 1.7.0f1, including current visitor tracking, leisure quality/satisfaction, consumption, park fees, district outings, amenities and rides.
+* Added unlimited attendance at active Special Event venues by default, with an optional bounded multiplier, while preserving physical ride limits, visitor tracking, fees and service availability.
+* Added a lightweight crowding forecast using incoming arrivals, conservative imminent departures and invalid-claim cleanup without additional route searches.
+* Replaced shared-prefab event efficiency boosts with venue-specific demand and attendance windows, including overnight events, and avoided unnecessary daily provider/preparation work.
+* Fixed configured remote-work probabilities being overwritten and separated remote-work selection from the day-off random draw while retaining sector and job-level eligibility.
+* Corrected negative and near-day shopping timers, and released stale leisure purposes only when no actor, visit, event, path, queued trip or other protected activity is present.
+* Removed inactive worker/student schedule caches so later roles receive fresh assignments, refreshed schedule lookups and reset load bookkeeping without changing active schedules, overnight shifts or the intentional work-departure cutoff.
+* Updated Social Trips admission for individual/group venues, ordinary retail and own-school study. Companion visits now wait for partners and require valid full dwell before completion rewards.
+* Improved cancellation and visitor cleanup for interrupted social/leisure trips and deaths; private home, care and civic visits no longer count as commercial customers in mixed-use buildings.
+* Added matching civic travel and completed-visit receipts for Elections voting, victory gatherings and bribery, retaining work/school/health obligations, lunch breaks and Special Event destinations.
+* Corrected custom-calendar New Year's Eve detection, tourist attraction/district-policy handling and attraction arithmetic overflow.
+* Updated time-control compatibility and nighttime notification suppression while preserving normal service and rent processing.
 	</ChangeLog>
 	<!--External link. supported types are discord, github, youtube, twitch, x, paypal, patreon-->
 	<ExternalLink Type="github" Url="https://github.com/ruzbeh0/Time2Work" />

@@ -102,19 +102,8 @@ namespace Time2Work.Patches
         [HarmonyTranspiler]
         static IEnumerable<CodeInstruction> CitizenHappinessSystem_OnUpdate_Transpiler(IEnumerable<CodeInstruction> instructions)
         {
-            Type happinessJobType = AccessTools.Inner(typeof(CitizenHappinessSystem), "CitizenHappinessJob");
-            FieldInfo timeDataField = AccessTools.Field(happinessJobType, "m_TimeData");
             MethodInfo correctionMethod = AccessTools.Method(typeof(Time2WorkPatches), nameof(GetCitizenHappinessTimeData));
-
-            foreach (CodeInstruction instruction in instructions)
-            {
-                if (instruction.opcode == OpCodes.Stfld && Equals(instruction.operand, timeDataField))
-                {
-                    yield return new CodeInstruction(OpCodes.Call, correctionMethod);
-                }
-
-                yield return instruction;
-            }
+            return Utils.HappinessTimeDataPatchContract.Insert(instructions, correctionMethod);
         }
 
         public static TimeData GetCitizenHappinessTimeData(TimeData data)

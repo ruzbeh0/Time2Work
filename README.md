@@ -68,8 +68,8 @@ For full control, each section can also be adjusted manually.
 ## Mod metadata
 
 - **Mod ID**: 77171  
-- **Current version**: 2.9.3  
-- **Game version target**: 1.6.*  
+- **Current version**: 3.0
+- **Game version target**: 1.7.*
 - **Forum thread**: [Paradox forum](https://forum.paradoxplaza.com/forum/threads/time2work-mod.1655887/)  
 - **GitHub**: [github.com/ruzbeh0/Time2Work](https://github.com/ruzbeh0/Time2Work)  
 - **Discord**: [Channel link](https://discord.com/channels/1024242828114673724/1224077120641302558)

@@ -42,7 +42,11 @@ namespace Time2Work
 
         public void OnLoad(UpdateSystem updateSystem)
         {
+#if !DEBUG
+            log.effectivenessLevel = Level.Warn;
+#endif
             Time2Work.Utils.GameApiCompatibility.Validate();
+            Time2Work.Patches.PathfindSetupSystem_LeisureEventBiasPatch.ValidateTargets();
 
             if(!Directory.Exists(SettingsFolder))
             {
@@ -116,34 +120,43 @@ namespace Time2Work
                 Mod.log.Info("Time2WorkDeathCheckSystem registered for save compatibility only");
             }
 
-            updateSystem.UpdateAt<Time2WorkTimeSystem>(SystemUpdatePhase.GameSimulation);
+            // Consume RT's leisure events in the frame that produced them. A queued
+            // departure must not survive into next frame's Deleted-entity cleanup.
+            // Keep the supporting clock/shift systems and RT's internal order together.
+            updateSystem.UpdateBefore<Time2WorkTimeSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<Time2WorkTimeSystem>(SystemUpdatePhase.EditorSimulation);
             updateSystem.UpdateAfter<Time2WorkTimeSystem>(SystemUpdatePhase.Deserialize);
-            updateSystem.UpdateAt<WorkPlaceShiftUpdateSystem>(SystemUpdatePhase.GameSimulation);
-            updateSystem.UpdateAt<WorkerShiftUpdateSystem>(SystemUpdatePhase.GameSimulation);
-            updateSystem.UpdateAt<Time2WorkCitizenBehaviorSystem>(SystemUpdatePhase.GameSimulation);
-            updateSystem.UpdateAt<PersonalCarDebugSystem>(SystemUpdatePhase.GameSimulation);
-            updateSystem.UpdateAt<Time2WorkCitizenTravelPurposeSystem>(SystemUpdatePhase.GameSimulation);
+            updateSystem.UpdateBefore<WorkPlaceShiftUpdateSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
+            updateSystem.UpdateBefore<WorkerShiftUpdateSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
+            updateSystem.UpdateBefore<Time2WorkCitizenBehaviorSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
+            updateSystem.UpdateBefore<OrphanLeisureRecoverySystem, Time2WorkCitizenBehaviorSystem>(SystemUpdatePhase.GameSimulation);
+#if DEBUG
+            updateSystem.UpdateBefore<PersonalCarDebugSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
+#endif
+            updateSystem.UpdateBefore<Time2WorkCitizenTravelPurposeSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
             if (!realLifePresent)
             {
-                updateSystem.UpdateAt<Time2WorkDeathCheckSystem>(SystemUpdatePhase.GameSimulation);
+                updateSystem.UpdateBefore<Time2WorkDeathCheckSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
             }
-            updateSystem.UpdateAt<SocialTripSystem>(SystemUpdatePhase.GameSimulation);
-            updateSystem.UpdateAt<HospitalStaySystem>(SystemUpdatePhase.GameSimulation);
-            updateSystem.UpdateAt<Time2WorkWorkerSystem>(SystemUpdatePhase.GameSimulation);
-            updateSystem.UpdateAt<Time2WorkLeisureSystem>(SystemUpdatePhase.GameSimulation);
-            updateSystem.UpdateAt<SocialLeisureOpportunitySystem>(SystemUpdatePhase.GameSimulation);
-            updateSystem.UpdateAt<Time2WorkStudentSystem>(SystemUpdatePhase.GameSimulation);
+            updateSystem.UpdateBefore<SocialTripSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
+            updateSystem.UpdateBefore<HospitalStaySystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
+            updateSystem.UpdateBefore<Time2WorkWorkerSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
+            updateSystem.UpdateBefore<Time2WorkLeisureSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
+            updateSystem.UpdateBefore<SocialLeisureOpportunitySystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
+            updateSystem.UpdateBefore<Time2WorkStudentSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAfter<WeekSystem>(SystemUpdatePhase.GameSimulation);
             
             //updateSystem.UpdateAt<Time2WorkStorageTransferSystem>(SystemUpdatePhase.GameSimulation);
-            updateSystem.UpdateAt<CompanyDisableNightNotificationSystem>(SystemUpdatePhase.GameSimulation);
+            updateSystem.UpdateBefore<CompanyDisableNightNotificationSystem,
+                Game.Rendering.NotificationIconBufferSystem>(SystemUpdatePhase.Rendering);
             updateSystem.UpdateAt<Time2WorkTourismSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<Time2WorkTouristSpawnSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<Time2WorkAttractionSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<EconomyParameterUpdaterSystem>(SystemUpdatePhase.GameSimulation);
-            updateSystem.UpdateAt<SpecialEventLeisureEfficiencySystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<CitizenScheduleSystem>(SystemUpdatePhase.GameSimulation);
+#if DEBUG
+            updateSystem.UpdateAfter<WorkAttendanceSystem, CitizenScheduleSystem>(SystemUpdatePhase.GameSimulation);
+#endif
             updateSystem.UpdateAfter<SpecialEventSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<SpecialEventChirpSystem>(SystemUpdatePhase.GameSimulation);
             //updateSystem.UpdateAt<Time2Work.Systems.Time2WorkResourceBuyerSystem>(SystemUpdatePhase.GameSimulation);
@@ -175,6 +188,7 @@ namespace Time2Work
 
 #if DEBUG
             Tests.EventSnapshotRegressionScenario.Register();
+            Tests.LeisureMigrationRegressionScenario.Register();
 #endif
 
             //Unity.Collections.NativeLeakDetection.Mode = Unity.Collections.NativeLeakDetectionMode.EnabledWithStackTrace;
@@ -183,6 +197,10 @@ namespace Time2Work
         public void OnDispose()
         {
             log.Info(nameof(OnDispose));
+
+            var world = World.DefaultGameObjectInjectionWorld;
+            if (world != null && world.IsCreated)
+                world.GetExistingSystemManaged<CompanyDisableNightNotificationSystem>()?.RestoreOwnedHidden();
 
             var harmony = new Harmony(harmonyID);
             harmony.UnpatchAll(harmonyID);

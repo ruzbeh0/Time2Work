@@ -258,7 +258,7 @@ namespace Time2Work.Systems
                     for (int index4 = 0; index4 < nativeArray.Length; ++index4)
                     {
                         AttractivenessProvider attractivenessProvider = nativeArray[index4];
-                        num += (float)(attractivenessProvider.m_Attractiveness * attractivenessProvider.m_Attractiveness) / 10000f;
+                        num += Time2Work.Utils.AttractionMath.TourismContribution(attractivenessProvider.m_Attractiveness);
                     }
                 }
                 float f = (float)(200.0 / (1.0 + (double)math.exp(-0.3f * num)) - 100.0);

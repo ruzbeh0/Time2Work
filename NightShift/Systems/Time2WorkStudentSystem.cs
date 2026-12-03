@@ -1,4 +1,4 @@
-﻿using Game;
+using Game;
 using Game.Buildings;
 using Game.Citizens;
 using Game.City;
@@ -194,6 +194,9 @@ namespace Time2Work
 
             JobHandle jobHandle = new Time2WorkStudentSystem.GoToSchoolJob()
             {
+                m_Leisures = GetComponentLookup<Leisure>(true),
+                m_AreaVisitors = GetComponentLookup<AreaVisitor>(true),
+                m_LeisureStates = GetComponentLookup<LeisureState>(true),
                 m_CitizenSchedule = InternalCompilerInterface.GetComponentTypeHandle<CitizenSchedule>(ref this.__TypeHandle.__Game_Citizens_CitizenSchedule_RO_ComponentTypeHandle, ref this.CheckedStateRef),
                 m_EntityType = InternalCompilerInterface.GetEntityTypeHandle(ref this.__TypeHandle.__Unity_Entities_Entity_TypeHandle, ref this.CheckedStateRef),
                 m_CitizenType = InternalCompilerInterface.GetComponentTypeHandle<Citizen>(ref this.__TypeHandle.__Game_Citizens_Citizen_RO_ComponentTypeHandle, ref this.CheckedStateRef),
@@ -263,6 +266,9 @@ namespace Time2Work
         [BurstCompile]
         private struct GoToSchoolJob : IJobChunk
         {
+            [ReadOnly] public ComponentLookup<Leisure> m_Leisures;
+            [ReadOnly] public ComponentLookup<AreaVisitor> m_AreaVisitors;
+            [ReadOnly] public ComponentLookup<LeisureState> m_LeisureStates;
             public EntityTypeHandle m_EntityType;
             [ReadOnly]
             public ComponentTypeHandle<CitizenSchedule> m_CitizenSchedule;
@@ -315,7 +321,7 @@ namespace Time2Work
                     if (!dayOff && studyTime)
                     {
                         DynamicBuffer<TripNeeded> dynamicBuffer = bufferAccessor[index];
-                        if (!this.m_Attendings.HasComponent(entity1) && (citizen.m_State & CitizenFlags.MovingAwayReachOC) == CitizenFlags.None)
+                        if (!this.m_Attendings.HasComponent(entity1) && (citizen.m_State & CitizenFlags.MovingAwayReachOC) == CitizenFlags.None && !Time2Work.Utils.LocationVisitLifecycle.MayContinueRoundBeforeObligation(entity1, m_Frame, ref m_Leisures, ref m_AreaVisitors, ref m_LeisureStates))
                         {
                             Entity school = nativeArray3[index].m_School;
                             Entity entity2 = Entity.Null;

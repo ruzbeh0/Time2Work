@@ -38,6 +38,7 @@ namespace Time2Work.Systems
         private SimulationSystem m_SimulationSystem;
         private Time2WorkTimeSystem m_TimeSystem;
         private TriggerSystem m_TriggerSystem;
+        private AreaVisitorEventSystem m_AreaVisitorEventSystem;
 
         private EntityQuery m_DeathCheckQuery;
         private EntityQuery m_HealthcareSettingsQuery;
@@ -63,6 +64,7 @@ namespace Time2Work.Systems
             m_SimulationSystem = World.GetOrCreateSystemManaged<SimulationSystem>();
             m_TimeSystem = World.GetOrCreateSystemManaged<Time2WorkTimeSystem>();
             m_TriggerSystem = World.GetOrCreateSystemManaged<TriggerSystem>();
+            m_AreaVisitorEventSystem = World.GetOrCreateSystemManaged<AreaVisitorEventSystem>();
 
             m_DeathCheckQuery = GetEntityQuery(
                 ComponentType.ReadOnly<Citizen>(),
@@ -116,6 +118,7 @@ namespace Time2Work.Systems
                 m_TriggerBuffer = m_TriggerSystem.CreateActionBuffer().AsParallelWriter(),
                 m_IconCommandBuffer = m_IconCommandSystem.CreateCommandBuffer(),
                 m_CommandBuffer = m_EndFrameBarrier.CreateCommandBuffer().AsParallelWriter(),
+                m_AreaVisitorEventQueue = m_AreaVisitorEventSystem.GetEventWriter(out var visitorDeps),
                 m_TimeSettings = m_TimeSettingsQuery.GetSingleton<TimeSettingsData>(),
                 m_TimeData = timeData,
                 m_SimulationFrame = m_SimulationSystem.frameIndex,
@@ -126,11 +129,12 @@ namespace Time2Work.Systems
                 m_NewDeathRate = m_UseNewCurve
             };
 
-            Dependency = jobData.ScheduleParallel(m_DeathCheckQuery, JobHandle.CombineDependencies(Dependency, deps));
+            Dependency = jobData.ScheduleParallel(m_DeathCheckQuery, JobHandle.CombineDependencies(Dependency, deps, visitorDeps));
             m_IconCommandSystem.AddCommandBufferWriter(Dependency);
             m_EndFrameBarrier.AddJobHandleForProducer(Dependency);
             m_CityStatisticsSystem.AddWriter(Dependency);
             m_TriggerSystem.AddActionBufferWriter(Dependency);
+            m_AreaVisitorEventSystem.AddJobHandleForProducer(Dependency);
         }
 
         public static void PerformAfterDeathActions(
@@ -224,6 +228,7 @@ namespace Time2Work.Systems
 
             public NativeQueue<StatisticsEvent>.ParallelWriter m_StatisticsEventQueue;
             public NativeQueue<TriggerAction>.ParallelWriter m_TriggerBuffer;
+            public NativeQueue<AreaVisitorEvent>.ParallelWriter m_AreaVisitorEventQueue;
             public IconCommandBuffer m_IconCommandBuffer;
             public EntityCommandBuffer.ParallelWriter m_CommandBuffer;
 
@@ -291,6 +296,8 @@ namespace Time2Work.Systems
 
                 if (chunk.Has<Leisure>(ref m_LeisureType))
                 {
+                    m_AreaVisitorEventQueue.Enqueue(Time2Work.Utils.LeisureCompatibility.Departure(
+                        citizen, chunk.GetNativeArray(ref m_LeisureType)[i], AreaVisitorEventReason.Death));
                     m_CommandBuffer.RemoveComponent<Leisure>(chunkIndex, citizen);
                 }
             }

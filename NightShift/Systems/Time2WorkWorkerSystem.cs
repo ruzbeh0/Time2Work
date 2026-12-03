@@ -1,4 +1,4 @@
-﻿using Game;
+using Game;
 using Game.Buildings;
 using Game.Citizens;
 using Game.City;
@@ -84,8 +84,7 @@ namespace Time2Work
           int remote_work_prob)
         {
             int day = Time2WorkTimeSystem.GetDay(frame, timeData, ticksPerDay);
-            bool remoteWork = Unity.Mathematics.Random.CreateFromIndex((uint)(citizen.m_PseudoRandom + day)).NextInt(100) <= remote_work_prob;
-            return remoteWork;
+            return RemoteWorkPolicy.IsRemote(citizen.m_PseudoRandom, day, remote_work_prob);
         }
         public static bool IsLunchTime(
           Citizen citizen,
@@ -371,6 +370,9 @@ namespace Time2Work
 
             JobHandle jobHandle1 = new Time2WorkWorkerSystem.GoToWorkJob()
             {
+                m_Leisures = GetComponentLookup<Leisure>(true),
+                m_AreaVisitors = GetComponentLookup<AreaVisitor>(true),
+                m_LeisureStates = GetComponentLookup<LeisureState>(true),
                 m_EntityType = InternalCompilerInterface.GetEntityTypeHandle(ref this.__TypeHandle.__Unity_Entities_Entity_TypeHandle, ref this.CheckedStateRef),
                 m_CitizenType = InternalCompilerInterface.GetComponentTypeHandle<Citizen>(ref this.__TypeHandle.__Game_Citizens_Citizen_RW_ComponentTypeHandle, ref this.CheckedStateRef),
                 m_CurrentBuildingType = InternalCompilerInterface.GetComponentTypeHandle<CurrentBuilding>(ref this.__TypeHandle.__Game_Citizens_CurrentBuilding_RO_ComponentTypeHandle, ref this.CheckedStateRef),
@@ -681,6 +683,9 @@ namespace Time2Work
         [BurstCompile]
         private struct GoToWorkJob : IJobChunk
         {
+            [ReadOnly] public ComponentLookup<Leisure> m_Leisures;
+            [ReadOnly] public ComponentLookup<AreaVisitor> m_AreaVisitors;
+            [ReadOnly] public ComponentLookup<LeisureState> m_LeisureStates;
             [ReadOnly]
             public EntityTypeHandle m_EntityType;
             public ComponentTypeHandle<Citizen> m_CitizenType;
@@ -786,7 +791,7 @@ namespace Time2Work
                         && !lunchTime && workTime)
                     {
                         DynamicBuffer<TripNeeded> dynamicBuffer = bufferAccessor[index];
-                        if (!this.m_Attendings.HasComponent(entity1) && (citizen.m_State & CitizenFlags.MovingAwayReachOC) == CitizenFlags.None)
+                        if (!this.m_Attendings.HasComponent(entity1) && (citizen.m_State & CitizenFlags.MovingAwayReachOC) == CitizenFlags.None && !Time2Work.Utils.LocationVisitLifecycle.MayContinueRoundBeforeObligation(entity1, m_Frame, ref m_Leisures, ref m_AreaVisitors, ref m_LeisureStates))
                         {
                             Entity workplace = nativeArray3[index].m_Workplace;
                             Entity entity2 = Entity.Null;

@@ -715,7 +715,8 @@ namespace Time2Work.Systems
                         uint sampleFrameIndex = this.m_CityStatisticsSystem.GetSampleFrameIndex(samples - range + index);
                         sampleFrameIndex += (uint)(8192f * (Mod.m_Setting.slow_time_factor - 1f));
                         //Mod.log.Info($"2-sampleFrameIndex:{sampleFrameIndex},firstFrame:{timeData.m_FirstFrame}");
-                        if(sampleFrameIndex < timeData.m_FirstFrame || sampleFrameIndex/ timeData.m_FirstFrame > 500)
+                        if(sampleFrameIndex < timeData.m_FirstFrame ||
+                            (timeData.m_FirstFrame != 0 && sampleFrameIndex / timeData.m_FirstFrame > 500))
                         {
                             sampleFrameIndex = timeData.m_FirstFrame;
                         }

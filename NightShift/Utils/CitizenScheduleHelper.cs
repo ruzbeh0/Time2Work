@@ -128,7 +128,7 @@ namespace Time2Work.Utils
                     prefabRefs, propertyRenters, commercialLookup, industrialLookup,
                     officeLookup, workerData, out offdayprob, partTimeProb, out parttime_prob,
                     commercialOffdayprob, industryOffdayprob, officeOffdayprob, cityservicesOffdayprob,
-                    dow, out remoteWorkProb);
+                    dow, out _);
 
                 dayOff = Time2WorkWorkerSystem.IsTodayOffDay(citizen, ref economy, timeData, population, offdayprob, day);
                 Time2WorkWorkerSystem.IsLunchTime(citizen, workerData, ref economy, normalizedTime, lunchBreakPct, simulationFrame, timeData, ticksPerDay, out time2Lunch);
@@ -138,7 +138,10 @@ namespace Time2Work.Utils
                 {
                     time2Lunch.y = time2Lunch.x + 0.05f;
                 }
-                workFromHome = Time2WorkWorkerSystem.IsTodayWorkFromHome(citizen, simulationFrame, timeData, ticksPerDay, remoteWorkProb);
+                int remoteProbability = RemoteWorkPolicy.ProbabilityFor(
+                    work == WorkType.Office || work == WorkType.CityService, workerData.m_Level, remoteWorkProb);
+                workFromHome = !dayOff && Time2WorkWorkerSystem.IsTodayWorkFromHome(
+                    citizen, simulationFrame, timeData, ticksPerDay, remoteProbability);
 
                 schedule.work_type = (int)work;  
             }

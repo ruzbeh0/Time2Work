@@ -179,6 +179,8 @@ namespace Time2Work
         public override void SetDefaults()
         {
             SetParameters(0);
+            EventIgnoreVisitorCapacity = true;
+            EventVisitorCapacityMultiplier = 1f;
         }
         public void SetParameters(int index)
         {
@@ -882,6 +884,14 @@ namespace Time2Work
         [SettingsUISection(EventSection, EventGroup)]
         public int min_attraction { get; set; } = 25;
 
+        [SettingsUISlider(min = 1, max = 10, step = 1f, scalarMultiplier = 1, unit = Unit.kFloatSingleFraction)]
+        [SettingsUISection(EventSection, EventGroup)]
+        [SettingsUIDisableByCondition(typeof(Setting), nameof(EventIgnoreVisitorCapacity))]
+        public float EventVisitorCapacityMultiplier { get; set; } = 1f;
+
+        [SettingsUISection(EventSection, EventGroup)]
+        public bool EventIgnoreVisitorCapacity { get; set; } = true;
+
         [SettingsUISlider(min = 0, max = 3, step = 1f, scalarMultiplier = 1, unit = Unit.kInteger)]
         [SettingsUISection(EventSection, MinEventGroup)]
         public int min_event_weekday { get; set; } = 1;
@@ -1315,6 +1325,10 @@ namespace Time2Work
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.hospital_inpatient_minimum_hours)), $"Shortest sampled inpatient stay, in in-game hours." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.hospital_inpatient_maximum_hours)), "Inpatient maximum hours" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.hospital_inpatient_maximum_hours)), $"Longest sampled inpatient stay, in in-game hours." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.EventIgnoreVisitorCapacity)), "Unlimited event venue attendance" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.EventIgnoreVisitorCapacity)), "Ignore venue attendance limits only at a venue hosting an active Special Event. Ride seats, fees, service availability and travel-time limits still apply. Ordinary venues retain the game's capacity rules." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.EventVisitorCapacityMultiplier)), "Event venue capacity multiplier" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.EventVisitorCapacityMultiplier)), "Temporary attendance-capacity factor for the active event venue when unlimited attendance is disabled. 1 uses the game's normal limits. Does not add ride seats." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.min_attraction)), "Min. Attraction" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.min_attraction)), $"Increasing or decreasing this setting will change the number of park facilities that can host special events." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.min_event_weekday)), "Monday to Thursday" },
@@ -1771,6 +1785,10 @@ namespace Time2Work
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.hospital_inpatient_minimum_hours)), $"Menor duracao sorteada para internacao, em horas do jogo." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.hospital_inpatient_maximum_hours)), "Internacao maxima" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.hospital_inpatient_maximum_hours)), $"Maior duracao sorteada para internacao, em horas do jogo." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.EventIgnoreVisitorCapacity)), "Unlimited event venue attendance" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.EventIgnoreVisitorCapacity)), "Ignore venue attendance limits only at a venue hosting an active Special Event. Ride seats, fees, service availability and travel-time limits still apply. Ordinary venues retain the game's capacity rules." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.EventVisitorCapacityMultiplier)), "Event venue capacity multiplier" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.EventVisitorCapacityMultiplier)), "Temporary attendance-capacity factor for the active event venue when unlimited attendance is disabled. 1 uses the game's normal limits. Does not add ride seats." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.min_attraction)), "AtraÃ§Ã£o MÃ­nima" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.min_attraction)), $"Aumentar ou diminuir esta configuraÃ§Ã£o alterarÃ¡ o nÃºmero de instalaÃ§Ãµesque podem hospedar eventos especiais." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.min_event_weekday)), "Segunda a Quinta" },

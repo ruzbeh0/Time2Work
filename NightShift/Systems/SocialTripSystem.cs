@@ -1,3 +1,4 @@
+using Colossal.Entities;
 using Game;
 using Game.Buildings;
 using Game.Citizens;
@@ -7,6 +8,7 @@ using Game.Simulation;
 using Game.Tools;
 using Time2Work.Bridge;
 using Time2Work.Components;
+using Time2Work.Utils;
 using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
@@ -22,6 +24,9 @@ namespace Time2Work.Systems
         private EntityQuery m_ActiveQuery;
         private Time2WorkTimeSystem m_TimeSystem;
         private SimulationSystem m_SimulationSystem;
+        private AreaVisitorEventSystem m_VisitorEvents;
+        private LocationVisitorSystem m_LocationVisitors;
+        private SocialVenueAdmissionSystem m_Admission;
 
         public override int GetUpdateInterval(SystemUpdatePhase phase)
         {
@@ -34,6 +39,9 @@ namespace Time2Work.Systems
 
             m_TimeSystem = World.GetOrCreateSystemManaged<Time2WorkTimeSystem>();
             m_SimulationSystem = World.GetOrCreateSystemManaged<SimulationSystem>();
+            m_VisitorEvents = World.GetOrCreateSystemManaged<AreaVisitorEventSystem>();
+            m_LocationVisitors = World.GetOrCreateSystemManaged<LocationVisitorSystem>();
+            m_Admission = World.GetOrCreateSystemManaged<SocialVenueAdmissionSystem>();
 
             m_RequestQuery = GetEntityQuery(new EntityQueryDesc()
             {
@@ -48,8 +56,7 @@ namespace Time2Work.Systems
                 None = new[]
                 {
                     ComponentType.Exclude<Deleted>(),
-                    ComponentType.Exclude<Temp>(),
-                    ComponentType.Exclude<HealthProblem>()
+                    ComponentType.Exclude<Temp>()
                 }
             });
 
@@ -66,8 +73,7 @@ namespace Time2Work.Systems
                 None = new[]
                 {
                     ComponentType.Exclude<Deleted>(),
-                    ComponentType.Exclude<Temp>(),
-                    ComponentType.Exclude<HealthProblem>()
+                    ComponentType.Exclude<Temp>()
                 }
             });
 
@@ -93,12 +99,21 @@ namespace Time2Work.Systems
                     Entity citizen = entities[i];
                     SocialTripRequest request = EntityManager.GetComponentData<SocialTripRequest>(citizen);
 
-                    if (!IsValidTarget(request.targetBuilding) ||
+                    if (request.version != 1 || !SocialTripCompletionPolicy.IsSupportedTripType(request.tripType) ||
+                        (request.tripType == (int)SocialTripTypeBridge.ElectionBribeMeeting &&
+                            (request.hostCitizen == citizen || !EntityManager.Exists(request.hostCitizen))) ||
+                        !SocialTripsBridge.CanRequestSocialTrip(citizen, request.targetBuilding) ||
+                        !math.isfinite(request.duration) ||
+                        (SocialTripsBridge.IsVenueVisit(EntityManager, request.targetBuilding, request.hostCitizen, request.tripType) &&
+                            !m_Admission.IsAvailable(citizen, request.targetBuilding, 1)) ||
+                        !IsValidTarget(request.targetBuilding) ||
                         IsRequestExpired(request, frame) ||
                         EntityManager.HasComponent<SocialTripData>(citizen) ||
                         (IsHomeVisitTrip(request.tripType) && !IsHostAvailableAtHome(request.hostCitizen, request.targetBuilding)))
                     {
+                        SocialTripsBridge.RecordCivicTripOutcome(EntityManager, citizen, request.targetBuilding, request.tripType, false);
                         EntityManager.RemoveComponent<SocialTripRequest>(citizen);
+                        m_Admission.RecordAccepted(citizen, Entity.Null);
                         continue;
                     }
 
@@ -120,14 +135,19 @@ namespace Time2Work.Systems
                         targetBuilding = request.targetBuilding,
                         hostCitizen = request.hostCitizen,
                         tripType = request.tripType,
-                        startTime = 0f,
-                        duration = math.max(10f / 1440f, request.duration),
+                        startTime = timeOfDay,
+                        duration = SocialTripCompletionPolicy.NormalizeDuration(request.duration * 1440f),
                         flags = 0
                     };
 
+                    RemoveTripSetupComponents(citizen, keepCurrentVisit: alreadyThere);
                     if (alreadyThere)
                     {
-                        tripData.MarkArrived(timeOfDay);
+                        if (SocialTripCompletionPolicy.Evaluate(false, true, 0f, tripData.duration, false,
+                            IsPartnerReady(tripData)) == SocialTripCompletionPolicy.Outcome.Arrive)
+                            tripData.MarkArrived(timeOfDay);
+                        RegisterArrival(citizen, request.targetBuilding, SocialTripsBridge.IsVenueVisit(EntityManager,
+                            request.targetBuilding, request.hostCitizen, request.tripType));
                         EnsureTravelPurpose(citizen, Game.Citizens.Purpose.Leisure);
                     }
                     else
@@ -136,7 +156,6 @@ namespace Time2Work.Systems
                         SetTarget(citizen, request.targetBuilding);
                     }
 
-                    RemoveTripSetupComponents(citizen);
                     EntityManager.AddComponentData(citizen, tripData);
                     if (IsHomeVisitTrip(request.tripType))
                     {
@@ -161,9 +180,10 @@ namespace Time2Work.Systems
                 for (int i = 0; i < entities.Length; i++)
                 {
                     Entity citizen = entities[i];
+                    if (!EntityManager.HasComponent<SocialTripData>(citizen)) continue;
                     SocialTripData tripData = EntityManager.GetComponentData<SocialTripData>(citizen);
 
-                    if (!IsValidTarget(tripData.targetBuilding))
+                    if (!IsValidTarget(tripData.targetBuilding) || !CanContinueSocialTrip(citizen, tripData))
                     {
                         FinishTrip(citizen, tripData, sendHome: false);
                         continue;
@@ -178,10 +198,25 @@ namespace Time2Work.Systems
                     CurrentBuilding currentBuilding = EntityManager.GetComponentData<CurrentBuilding>(citizen);
                     bool atTarget = currentBuilding.m_CurrentBuilding == tripData.targetBuilding;
 
-                    if (atTarget && !tripData.HasArrived)
+                    var outcome = SocialTripCompletionPolicy.Evaluate(tripData.HasArrived, atTarget,
+                        GetElapsed(tripData.startTime, timeOfDay), tripData.duration, interrupted: false,
+                        partnerReady: IsPartnerReady(tripData));
+                    if (outcome == SocialTripCompletionPolicy.Outcome.Cancel)
+                    {
+                        FinishTrip(citizen, tripData, sendHome: false);
+                        continue;
+                    }
+                    if (atTarget && !tripData.HasArrived && outcome == SocialTripCompletionPolicy.Outcome.Continue)
+                    {
+                        EnsureTravelPurpose(citizen, Purpose.Leisure);
+                        continue;
+                    }
+                    if (outcome == SocialTripCompletionPolicy.Outcome.Arrive)
                     {
                         tripData.MarkArrived(timeOfDay);
                         EntityManager.SetComponentData(citizen, tripData);
+                        RegisterArrival(citizen, tripData.targetBuilding, SocialTripsBridge.IsVenueVisit(EntityManager,
+                            tripData.targetBuilding, tripData.hostCitizen, tripData.tripType));
                         EnsureTravelPurpose(citizen, Game.Citizens.Purpose.Leisure);
                         SetTarget(citizen, tripData.targetBuilding);
                         continue;
@@ -190,9 +225,9 @@ namespace Time2Work.Systems
                     if (atTarget && tripData.HasArrived)
                     {
                         EnsureTravelPurpose(citizen, Game.Citizens.Purpose.Leisure);
-                        if (GetElapsed(tripData.startTime, timeOfDay) >= tripData.duration)
+                        if (outcome == SocialTripCompletionPolicy.Outcome.Complete)
                         {
-                            FinishTrip(citizen, tripData, sendHome: true);
+                            FinishTrip(citizen, tripData, sendHome: true, completed: true);
                         }
                     }
                     else if (tripData.HasArrived)
@@ -213,7 +248,81 @@ namespace Time2Work.Systems
                    EntityManager.Exists(target) &&
                    EntityManager.HasComponent<Building>(target) &&
                    !EntityManager.HasComponent<Deleted>(target) &&
+                   !EntityManager.HasComponent<Destroyed>(target) &&
                    !EntityManager.HasComponent<Temp>(target);
+        }
+
+        private bool CanContinueSocialTrip(Entity citizen, SocialTripData trip)
+        {
+            if (trip.tripType == (int)SocialTripTypeBridge.ElectionBribeMeeting &&
+                (trip.hostCitizen == Entity.Null || trip.hostCitizen == citizen)) return false;
+            if (EntityManager.HasComponent<HealthProblem>(citizen) ||
+                !SocialTripsBridge.IsCitizenOutsideWorkHours(citizen)) return false;
+            if (EntityManager.TryGetComponent<TravelPurpose>(citizen, out var purpose) && purpose.m_Purpose != Purpose.Leisure)
+                return false;
+            if (SocialTripsBridge.IsVenueVisit(EntityManager, trip.targetBuilding, trip.hostCitizen, trip.tripType) &&
+                !m_Admission.IsAvailable(citizen, trip.targetBuilding, 1)) return false;
+            if (trip.hostCitizen != Entity.Null && trip.tripType != (int)SocialTripTypeBridge.Funeral)
+            {
+                if (!EntityManager.Exists(trip.hostCitizen) || EntityManager.HasComponent<Deleted>(trip.hostCitizen) ||
+                    EntityManager.HasComponent<Temp>(trip.hostCitizen) || !EntityManager.HasComponent<Citizen>(trip.hostCitizen)) return false;
+                if (EntityManager.TryGetComponent<HealthProblem>(trip.hostCitizen, out var hostHealth) &&
+                    (hostHealth.m_Flags & HealthProblemFlags.Dead) != 0) return false;
+                bool careVisit = trip.tripType >= 16 && trip.tripType <= 18;
+                if (careVisit)
+                {
+                    if (!EntityManager.TryGetComponent<CurrentBuilding>(trip.hostCitizen, out var hostLocation) ||
+                        hostLocation.m_CurrentBuilding != trip.targetBuilding) return false;
+                }
+                else if (!trip.IsHostLocked && (EntityManager.HasComponent<HealthProblem>(trip.hostCitizen) ||
+                    !SocialTripsBridge.IsCitizenOutsideWorkHours(trip.hostCitizen))) return false;
+                if (!trip.IsHostLocked && (IsHomeVisitTrip(trip.tripType) ||
+                    (trip.HasArrived && SocialTripCompletionPolicy.RequiresPartnerPresence(trip.tripType))) &&
+                    (!EntityManager.TryGetComponent<CurrentBuilding>(trip.hostCitizen, out var homeHost) ||
+                        homeHost.m_CurrentBuilding != trip.targetBuilding)) return false;
+                if (!trip.IsHostLocked && SocialTripCompletionPolicy.RequiresPartnerPresence(trip.tripType) &&
+                    !PartnerAtTarget(trip) && !HasExpectedPartner(trip)) return false;
+            }
+            if (!trip.HasArrived && EntityManager.GetComponentData<CurrentBuilding>(citizen).m_CurrentBuilding != trip.targetBuilding)
+            {
+                bool queued = false;
+                var trips = EntityManager.GetBuffer<TripNeeded>(citizen);
+                for (int i = 0; i < trips.Length; i++) queued |= trips[i].m_TargetAgent == trip.targetBuilding;
+                bool moving = EntityManager.TryGetComponent<CurrentTransport>(citizen, out var transport) &&
+                    transport.m_CurrentTransport != Entity.Null && EntityManager.Exists(transport.m_CurrentTransport);
+                if (!queued && !moving && !EntityManager.HasComponent<PathInformation>(citizen) &&
+                    !EntityManager.HasComponent<TravelPurpose>(citizen)) return false;
+            }
+            return true;
+        }
+
+        private bool PartnerAtTarget(SocialTripData trip)
+            => EntityManager.Exists(trip.hostCitizen) &&
+                EntityManager.TryGetComponent<CurrentBuilding>(trip.hostCitizen, out var location) &&
+                location.m_CurrentBuilding == trip.targetBuilding;
+
+        private bool IsPartnerReady(SocialTripData trip)
+            => trip.IsHostLocked || !SocialTripCompletionPolicy.RequiresPartnerPresence(trip.tripType) ||
+                trip.hostCitizen == Entity.Null || PartnerAtTarget(trip);
+
+        private bool HasExpectedPartner(SocialTripData trip)
+            => (EntityManager.TryGetComponent<SocialTripData>(trip.hostCitizen, out var active) &&
+                    active.targetBuilding == trip.targetBuilding) ||
+                (EntityManager.TryGetComponent<SocialTripRequest>(trip.hostCitizen, out var pending) &&
+                    pending.targetBuilding == trip.targetBuilding);
+
+        private void RegisterArrival(Entity citizen, Entity building, bool trackVisitors)
+        {
+            if (!trackVisitors) { m_Admission.RecordAccepted(citizen, Entity.Null); return; }
+            EntityManager.CompleteDependencyBeforeRW<LocationVisitor>();
+            EntityManager.CompleteDependencyBeforeRW<ParkVisitorCounter>();
+            EntityManager.CompleteDependencyBeforeRW<CurrentVisit>();
+            var visitors = GetBufferLookup<LocationVisitor>(false);
+            var counters = GetComponentLookup<ParkVisitorCounter>(false);
+            var visits = GetComponentLookup<CurrentVisit>(false);
+            LocationVisitLifecycle.RegisterArrival(citizen, building, m_SimulationSystem.frameIndex,
+                ref visitors, ref counters, ref visits);
+            m_Admission.RecordAccepted(citizen, Entity.Null);
         }
 
         private static bool IsRequestExpired(SocialTripRequest request, uint frame)
@@ -282,7 +391,7 @@ namespace Time2Work.Systems
                 flags = SocialTripData.ArrivedFlag | SocialTripData.HostLockedFlag
             };
 
-            RemoveTripSetupComponents(hostCitizen);
+            RemoveTripSetupComponents(hostCitizen, keepCurrentVisit: true);
             EnsureTravelPurpose(hostCitizen, Game.Citizens.Purpose.Leisure);
             SetTarget(hostCitizen, visitorTripData.targetBuilding);
             EntityManager.AddComponentData(hostCitizen, hostTripData);
@@ -290,16 +399,27 @@ namespace Time2Work.Systems
 
         private void ProcessHostLock(Entity hostCitizen, SocialTripData tripData, float timeOfDay)
         {
-            if (GetElapsed(tripData.startTime, timeOfDay) >= tripData.duration)
+            // A home host waits for the guest's actual visit, not a dwell clock
+            // that already started while the guest was still traveling.
+            if (!EntityManager.Exists(tripData.hostCitizen) ||
+                !EntityManager.TryGetComponent<SocialTripData>(tripData.hostCitizen, out var guest) ||
+                guest.IsHostLocked || guest.hostCitizen != hostCitizen || guest.targetBuilding != tripData.targetBuilding)
             {
                 FinishTrip(hostCitizen, tripData, sendHome: false);
                 return;
+            }
+            if (guest.HasArrived && (tripData.startTime != guest.startTime || tripData.duration != guest.duration))
+            {
+                tripData.startTime = guest.startTime;
+                tripData.duration = guest.duration;
+                EntityManager.SetComponentData(hostCitizen, tripData);
             }
 
             CurrentBuilding currentBuilding = EntityManager.GetComponentData<CurrentBuilding>(hostCitizen);
             if (currentBuilding.m_CurrentBuilding != tripData.targetBuilding)
             {
-                AddTrip(hostCitizen, tripData.targetBuilding, Game.Citizens.Purpose.Leisure);
+                FinishTrip(hostCitizen, tripData, sendHome: false);
+                return;
             }
 
             EnsureTravelPurpose(hostCitizen, Game.Citizens.Purpose.Leisure);
@@ -362,10 +482,23 @@ namespace Time2Work.Systems
             });
         }
 
-        private void RemoveTripSetupComponents(Entity citizen)
+        private void RemoveTripSetupComponents(Entity citizen, bool keepCurrentVisit = false)
         {
+            if (!keepCurrentVisit && EntityManager.HasComponent<CurrentVisit>(citizen) &&
+                EntityManager.IsComponentEnabled<CurrentVisit>(citizen) && EntityManager.HasComponent<CurrentBuilding>(citizen))
+            {
+                var left = m_LocationVisitors.GetEventWriter(out var locationDeps);
+                locationDeps.Complete();
+                left.Enqueue(new VisitorLeftEvent { m_Citizen = citizen,
+                    m_Building = EntityManager.GetComponentData<CurrentBuilding>(citizen).m_CurrentBuilding });
+                EntityManager.SetComponentEnabled<CurrentVisit>(citizen, false);
+            }
             if (EntityManager.HasComponent<Leisure>(citizen))
             {
+                var events = m_VisitorEvents.GetEventWriter(out var visitorDeps);
+                visitorDeps.Complete();
+                events.Enqueue(LeisureCompatibility.Departure(citizen,
+                    EntityManager.GetComponentData<Leisure>(citizen), AreaVisitorEventReason.Default));
                 EntityManager.RemoveComponent<Leisure>(citizen);
             }
             if (EntityManager.HasComponent<PathInformation>(citizen))
@@ -387,8 +520,7 @@ namespace Time2Work.Systems
             }
 
             Citizen citizenData = EntityManager.GetComponentData<Citizen>(citizen);
-            int leisureCounter = citizenData.m_LeisureCounter + GetSocialTripLeisureReward(tripData);
-            citizenData.m_LeisureCounter = (byte)(leisureCounter > byte.MaxValue ? byte.MaxValue : leisureCounter);
+            LeisureCompatibility.RewardSocial(ref citizenData, GetSocialTripLeisureReward(tripData));
             EntityManager.SetComponentData(citizen, citizenData);
         }
 
@@ -405,6 +537,7 @@ namespace Time2Work.Systems
                 case SocialTripTypeBridge.PrisonVisit:
                     return 16;
                 case SocialTripTypeBridge.SchoolTroubleMeeting:
+                case SocialTripTypeBridge.ElectionBribeMeeting:
                     return 0;
                 case SocialTripTypeBridge.BirthdayParty:
                 case SocialTripTypeBridge.HouseParty:
@@ -413,15 +546,33 @@ namespace Time2Work.Systems
                 case SocialTripTypeBridge.NewBabyCelebration:
                 case SocialTripTypeBridge.HousewarmingParty:
                 case SocialTripTypeBridge.FirstJobCelebration:
+                case SocialTripTypeBridge.ElectionVictoryParty:
                     return 40;
                 default:
                     return 32;
             }
         }
 
-        private void FinishTrip(Entity citizen, SocialTripData tripData, bool sendHome)
+        private void FinishTrip(Entity citizen, SocialTripData tripData, bool sendHome, bool completed = false)
         {
-            AwardCompletedSocialTripLeisure(citizen, tripData);
+            SocialTripsBridge.RecordCivicTripOutcome(EntityManager, citizen, tripData.targetBuilding, tripData.tripType, completed);
+            if (completed) AwardCompletedSocialTripLeisure(citizen, tripData);
+            if (EntityManager.HasBuffer<TripNeeded>(citizen))
+            {
+                var queuedTrips = EntityManager.GetBuffer<TripNeeded>(citizen);
+                for (int i = queuedTrips.Length - 1; i >= 0; i--)
+                    if (queuedTrips[i].m_TargetAgent == tripData.targetBuilding && queuedTrips[i].m_Purpose == Purpose.Leisure)
+                        queuedTrips.RemoveAt(i);
+            }
+            if (EntityManager.HasComponent<CurrentVisit>(citizen) && EntityManager.IsComponentEnabled<CurrentVisit>(citizen) &&
+                EntityManager.TryGetComponent<CurrentBuilding>(citizen, out var visitLocation) &&
+                visitLocation.m_CurrentBuilding == tripData.targetBuilding)
+            {
+                var departures = m_LocationVisitors.GetEventWriter(out var dependencies);
+                dependencies.Complete();
+                departures.Enqueue(new VisitorLeftEvent { m_Citizen = citizen, m_Building = tripData.targetBuilding });
+                EntityManager.SetComponentEnabled<CurrentVisit>(citizen, false);
+            }
 
             if (EntityManager.HasComponent<TravelPurpose>(citizen))
             {
@@ -442,6 +593,18 @@ namespace Time2Work.Systems
             }
 
             EntityManager.RemoveComponent<SocialTripData>(citizen);
+            m_Admission.RecordAccepted(citizen, Entity.Null);
+            // End a paired home visit together. Remove this side first so a
+            // cancellation initiated by the host cannot recurse indefinitely.
+            if (IsHomeVisitTrip(tripData.tripType) && tripData.hostCitizen != citizen &&
+                EntityManager.Exists(tripData.hostCitizen) &&
+                EntityManager.TryGetComponent<SocialTripData>(tripData.hostCitizen, out var paired) &&
+                paired.hostCitizen == citizen && paired.targetBuilding == tripData.targetBuilding &&
+                (tripData.IsHostLocked || paired.IsHostLocked))
+                FinishTrip(tripData.hostCitizen, paired, sendHome: false,
+                    completed: completed && paired.HasArrived && CanContinueSocialTrip(tripData.hostCitizen, paired) &&
+                        EntityManager.TryGetComponent<CurrentBuilding>(tripData.hostCitizen, out var pairedLocation) &&
+                        pairedLocation.m_CurrentBuilding == paired.targetBuilding);
 
             if (!sendHome)
                 return;
@@ -482,6 +645,9 @@ namespace Time2Work.Systems
             [ReadOnly] public ComponentLookup<HealthProblem> HealthProblemLookup;
             [ReadOnly] public ComponentLookup<Target> TargetLookup;
             [ReadOnly] public ComponentLookup<Leisure> LeisureLookup;
+            [ReadOnly] public ComponentLookup<CurrentVisit> CurrentVisitLookup;
+            public NativeQueue<AreaVisitorEvent>.ParallelWriter AreaVisitorEvents;
+            public NativeQueue<VisitorLeftEvent>.ParallelWriter VisitorLeftEvents;
             [ReadOnly] public ComponentLookup<PathInformation> PathInformationLookup;
             [ReadOnly] public BufferLookup<PathElement> PathElementLookup;
             public NativeParallelHashSet<Entity>.ParallelWriter TripDataReservations;
@@ -670,7 +836,12 @@ namespace Time2Work.Systems
             private void RemoveTripSetupComponents(int sortKey, Entity citizen)
             {
                 if (LeisureLookup.HasComponent(citizen))
+                {
+                    AreaVisitorEvents.Enqueue(LeisureCompatibility.Departure(citizen, LeisureLookup[citizen], AreaVisitorEventReason.Default));
                     CommandBuffer.RemoveComponent<Leisure>(sortKey, citizen);
+                }
+                if (CurrentVisitLookup.HasComponent(citizen) && CurrentVisitLookup.IsComponentEnabled(citizen) && CurrentBuildingLookup.HasComponent(citizen))
+                    VisitorLeftEvents.Enqueue(new VisitorLeftEvent { m_Citizen = citizen, m_Building = CurrentBuildingLookup[citizen].m_CurrentBuilding });
                 if (PathInformationLookup.HasComponent(citizen))
                     CommandBuffer.RemoveComponent<PathInformation>(sortKey, citizen);
                 if (PathElementLookup.HasBuffer(citizen))
@@ -802,8 +973,7 @@ namespace Time2Work.Systems
                 if (tripData.HasArrived)
                 {
                     Citizen citizenData = citizens[index];
-                    int leisureCounter = citizenData.m_LeisureCounter + GetSocialTripLeisureReward(tripData);
-                    citizenData.m_LeisureCounter = (byte)(leisureCounter > byte.MaxValue ? byte.MaxValue : leisureCounter);
+                    LeisureCompatibility.RewardSocial(ref citizenData, GetSocialTripLeisureReward(tripData));
                     citizens[index] = citizenData;
                 }
 

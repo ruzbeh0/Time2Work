@@ -39,6 +39,11 @@ namespace Time2Work.Systems
 
         private EntityQuery m_AllCitizenScheduleQuery;
         private EntityQuery m_NewCitizenScheduleQuery;
+        private EntityQuery m_InactiveCitizenScheduleQuery;
+#if DEBUG
+        private long m_LastLifecycleReportHour = -1;
+        private int m_InactiveSchedulesRemoved;
+#endif
         private EntityQuery m_TimeDataQuery;
         private EntityQuery m_EconomyParameterQuery;
         private EntityQuery m_PopulationQuery;
@@ -49,6 +54,8 @@ namespace Time2Work.Systems
         private Setting.DTSimulationEnum m_daytype;
         private int lastUpdatedDay = -1;
         private int lastUpdatedDayTypeRevision = -1;
+        // The observer reads this only after completing CitizenSchedule producers.
+        internal int LastRefreshRevision => lastUpdatedDayTypeRevision;
 
 
         public override int GetUpdateInterval(SystemUpdatePhase phase)
@@ -102,8 +109,9 @@ namespace Time2Work.Systems
              }
             });
             this.m_TimeDataQuery = this.GetEntityQuery(ComponentType.ReadOnly<Game.Common.TimeData>());
+            m_InactiveCitizenScheduleQuery = CreateInactiveScheduleQuery();
             this.m_PopulationQuery = this.GetEntityQuery(ComponentType.ReadOnly<Population>());
-            this.RequireAnyForUpdate(m_AllCitizenScheduleQuery, m_NewCitizenScheduleQuery);
+            this.RequireAnyForUpdate(m_AllCitizenScheduleQuery, m_NewCitizenScheduleQuery, m_InactiveCitizenScheduleQuery);
             this.m_daytype = WeekSystem.currentDayOfTheWeek;
 
             Mod.log.Info("CitizenScheduleSystem Created");
@@ -111,7 +119,56 @@ namespace Time2Work.Systems
 
         protected override void OnDestroy()
         {
+#if DEBUG
+            if (m_InactiveSchedulesRemoved != 0)
+                Mod.log.Info($"Schedule lifecycle session-end: inactive-caches-removed={m_InactiveSchedulesRemoved} since-last-hourly-report.");
+#endif
             base.OnDestroy();
+        }
+
+        // An unemployed non-student must not carry an old assignment into a
+        // later job. Active workers/students and all gameplay commitments remain.
+        private EntityQuery CreateInactiveScheduleQuery() => GetEntityQuery(new EntityQueryDesc
+        {
+            All = new[] { ComponentType.ReadOnly<Citizen>(), ComponentType.ReadWrite<CitizenSchedule>() },
+            None = new[] { ComponentType.Exclude<Worker>(), ComponentType.Exclude<Student>(),
+                ComponentType.Exclude<Deleted>(), ComponentType.Exclude<Temp>() }
+        });
+
+        protected override void OnGamePreload(Colossal.Serialization.Entities.Purpose purpose, GameMode mode)
+        {
+            base.OnGamePreload(purpose, mode);
+            lastUpdatedDay = -1;
+            lastUpdatedDayTypeRevision = -1;
+#if DEBUG
+            m_LastLifecycleReportHour = -1;
+            m_InactiveSchedulesRemoved = 0;
+#endif
+        }
+
+        private void RemoveInactiveSchedules(DateTime now)
+        {
+            if (!m_InactiveCitizenScheduleQuery.IsEmptyIgnoreFilter)
+            {
+                // Structural batch precedes acquiring/updating any job handles.
+                Dependency.Complete();
+                m_InactiveCitizenScheduleQuery.CompleteDependency();
+#if DEBUG
+                int count = m_InactiveCitizenScheduleQuery.CalculateEntityCount();
+#endif
+                EntityManager.RemoveComponent<CitizenSchedule>(m_InactiveCitizenScheduleQuery);
+#if DEBUG
+                m_InactiveSchedulesRemoved += count;
+#endif
+            }
+#if DEBUG
+            long hour = now.Ticks / TimeSpan.TicksPerHour;
+            if (hour == m_LastLifecycleReportHour) return;
+            Mod.log.Info($"Schedule lifecycle {now:yyyy-MM-dd HH:mm}: inactive-caches-removed={m_InactiveSchedulesRemoved}. " +
+                "Only citizens with neither Worker nor Student lose cached schedules; existing creation handles later employment. Active schedules and departure windows are unchanged.");
+            m_InactiveSchedulesRemoved = 0;
+            m_LastLifecycleReportHour = hour;
+#endif
         }
 
         protected override void OnUpdate()
@@ -123,6 +180,7 @@ namespace Time2Work.Systems
 
 
             DateTime currentDateTime = m_TimeSystem.GetCurrentDateTime();
+            RemoveInactiveSchedules(currentDateTime);
             int day = currentDateTime.Day;
 
             //Mod.log.Info("CitizenScheduleSystem OnUpdate");
@@ -136,6 +194,11 @@ namespace Time2Work.Systems
             this.__TypeHandle.__Game_Citizens_Citizen_RW_ComponentTypeHandle.Update(ref this.CheckedStateRef);
             this.__TypeHandle.__Game_Citizens_CitizenSchedule_RW_ComponentTypeHandle.Update(ref this.CheckedStateRef);
             this.__TypeHandle.CitizenScheduleLookup.Update(ref this.CheckedStateRef);
+            this.__TypeHandle.CommercialPropertyLookup.Update(ref this.CheckedStateRef);
+            this.__TypeHandle.IndustrialPropertyLookup.Update(ref this.CheckedStateRef);
+            this.__TypeHandle.OfficePropertyLookup.Update(ref this.CheckedStateRef);
+            this.__TypeHandle.PropertyRenterLookup.Update(ref this.CheckedStateRef);
+            this.__TypeHandle.PrefabRefLookup.Update(ref this.CheckedStateRef);
             this.m_daytype = WeekSystem.currentDayOfTheWeek;
 
             JobHandle jobHandle;
