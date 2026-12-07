@@ -141,6 +141,12 @@ namespace Time2Work
             updateSystem.UpdateBefore<SocialTripSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateBefore<HospitalStaySystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateBefore<Time2WorkWorkerSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
+#if RT_STALE_LEISURE_RECOVERY
+            updateSystem.UpdateBefore<StaleLeisureWorkRecoverySystem, Time2WorkWorkerSystem>(SystemUpdatePhase.GameSimulation);
+#endif
+#if RT_ABANDONED_WORK_RECOVERY
+            updateSystem.UpdateBefore<AbandonedWorkTripRecoverySystem, Time2WorkWorkerSystem>(SystemUpdatePhase.GameSimulation);
+#endif
             updateSystem.UpdateBefore<Time2WorkLeisureSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateBefore<SocialLeisureOpportunitySystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateBefore<Time2WorkStudentSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
@@ -154,6 +160,10 @@ namespace Time2Work
             updateSystem.UpdateAt<Time2WorkAttractionSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<EconomyParameterUpdaterSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<CitizenScheduleSystem>(SystemUpdatePhase.GameSimulation);
+#if RT_WORK_PROBES
+            WorkJourneyProbeSystem.Register(updateSystem);
+            updateSystem.UpdateAfter<WorkDepartureProbeSystem, CitizenScheduleSystem>(SystemUpdatePhase.GameSimulation);
+#endif
 #if DEBUG
             updateSystem.UpdateAfter<WorkAttendanceSystem, CitizenScheduleSystem>(SystemUpdatePhase.GameSimulation);
 #endif

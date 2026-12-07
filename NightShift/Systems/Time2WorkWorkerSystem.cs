@@ -288,7 +288,7 @@ namespace Time2Work
             double num4 = (double)num2;
             start_work = math.frac((float)(num1));
 
-            return new float2(math.frac((float)(num1 - num4)), y - peak_spread);
+            return new float2(math.frac((float)(num1 - num4)), WorkScheduleTimePolicy.NormalizeEnd(y - peak_spread));
         }
 
         protected override void OnCreate()

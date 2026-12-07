@@ -1,0 +1,13 @@
+# Stale leisure recovery follow-up observations
+
+Run `dotnet run --project tests/StaleLeisureRecoveryFollowupRegression -c Release` from the RT repository.
+
+This harness links the production pure managed tracker. It tests fixed32-entry capacity, full citizen/actor/employer identity versions, deduplication without deadline reset, explicit release ownership, calendar wrapping/bounded TTL, sample gaps/rewinds, changed-job and unavailable-worker censoring, independent queue/work-bound/actor-target/actual-working evidence, and allocation-free repeated observations. It runs no Unity world, jobs, game, logging or simulation mutations.
+
+The caller provides original citizen/actor/building/employer keys, recovery time and cached departure/end clocks to `Record`. All entity keys must pack both index and version. Finite wrapped clocks are normalized only for diagnostic interpretation; raw values remain in the entry and no schedule is written. Follow-up expiry is the next occurrence of the recorded end clock plus one hour, with a26-hour hard ceiling and calendar-overflow protection. An observed working-at-resolved-employer snapshot finishes successfully sooner, so the caller can report/release its bounded slot.
+
+`Observe(entry, ticks, in Observation)` consumes snapshots resolved by the caller. `CitizenAvailable` means the original citizen and Worker remain valid. A changed employer key or missing citizen/worker censors the record before progress attribution. `WorkingAtResolvedEmployer` must be computed from actual Working purpose and actual location at the resolved current employer; GoingToWork, a queued trip, actor disappearance or target equality alone never count as working. `ActorTargetMatchesEmployer` is caller-resolved because a company employer and its property can be different entities; it is ignored if no actual actor is present.
+
+The tracker retains separate positive evidence/timestamps for matching queued work, work-bound purpose, actor target matching the employer, and actual working. Queue absence is unknown because native consumers may have already removed it. A queue, work-bound purpose or actor target is not a completed journey, and no observed progress is not confirmed absence. Actor/target changes are consecutive-snapshot observations; an absent actor breaks that continuity.
+
+`AdvanceClock` marks TTL expiry or clock-rewind censoring; finished records stay available until the caller logs and `Release`s them. `Reset` should be called on city load. The caller owns the five-minute sampling cadence, ECS dependency registration, logs and selection criteria. Tracker gaps over ten minutes, including a late initial observation, remain marked even if later positive evidence arrives.

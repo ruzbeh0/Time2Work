@@ -23,6 +23,27 @@
 	<!--Imports must be after PropertyGroup block-->
 	<Import Project="$([System.Environment]::GetEnvironmentVariable('CSII_TOOLPATH', 'EnvironmentVariableTarget.User'))\Mod.props" />
 	<Import Project="$([System.Environment]::GetEnvironmentVariable('CSII_TOOLPATH', 'EnvironmentVariableTarget.User'))\Mod.targets" />
+	<PropertyGroup>
+		<RTStaleLeisureRecovery Condition="'$(RTStaleLeisureRecovery)' == ''">true</RTStaleLeisureRecovery>
+		<RTAbandonedWorkRecovery Condition="'$(RTAbandonedWorkRecovery)' == ''">true</RTAbandonedWorkRecovery>
+		<RTWorkProbes Condition="'$(RTWorkProbes)' == ''">false</RTWorkProbes>
+		<RTPersistentWorkRecovery Condition="'$(RTPersistentWorkRecovery)' == ''">false</RTPersistentWorkRecovery>
+	</PropertyGroup>
+	<PropertyGroup Condition="'$(RTWorkProbes)' == 'true'">
+		<DefineConstants>$(DefineConstants);RT_WORK_PROBES</DefineConstants>
+	</PropertyGroup>
+	<PropertyGroup Condition="'$(RTStaleLeisureRecovery)' == 'true'">
+		<DefineConstants>$(DefineConstants);RT_STALE_LEISURE_RECOVERY</DefineConstants>
+	</PropertyGroup>
+	<PropertyGroup Condition="'$(RTPersistentWorkRecovery)' == 'true'">
+		<DefineConstants>$(DefineConstants);RT_PERSISTENT_WORK_RECOVERY</DefineConstants>
+	</PropertyGroup>
+	<PropertyGroup Condition="'$(RTAbandonedWorkRecovery)' == 'true'">
+		<DefineConstants>$(DefineConstants);RT_ABANDONED_WORK_RECOVERY</DefineConstants>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(RTWorkProbes)' != 'true'">
+		<Compile Remove="Utils\WorkDepartureProbePolicy.cs;Utils\WorkEndRepairRecord.cs;Utils\WorkJourneyProbeLedger.cs;Utils\WorkJourneyWindowPolicy.cs;Utils\FailedEmployerCooldown.cs;Utils\PersistentWorkFailurePolicy.cs" />
+	</ItemGroup>
 	<ItemGroup>
 	  <Compile Remove="UI\**" />
 	  <Compile Remove="obj\**" />

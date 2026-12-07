@@ -1,0 +1,9 @@
+# Focused work departure probes
+
+`dotnet run --project tests/WorkDepartureProbeRegression -c Release -- <baseline Time2Work.dll> <probe Time2Work.dll>`
+
+Links the production prospective-window/coverage helper. The compiled checks use the installed Burst Cecil reader, validate read-only dependencies and observer registration, and compare original gameplay/job fields, instructions and local signatures against the baseline. The intentional additions to Mod.OnLoad, the generated ECS type/system registry, GetTimeToWork's final clock correction and CitizenScheduleSystem's managed load-repair lifecycle are excluded from instruction equality. Existing schedule-system fields must remain; native job fields and all other old methods remain strict. No game, world, native job or Harmony patch is executed.
+
+The test build uses `dotnet build NightShift/Time2Work.csproj -c Release -p:RTWorkProbes=true`. An ordinary Release build excludes the observer and its registration. The existing broad DEBUG attendance observers remain disabled. The new logger is `Time2Work.WorkDepartureProbe`.
+
+At most16 arrived-leisure workers,16 other onsite workers and32 load-time corrected-end workers are followed concurrently. Hourly ordinary enrollment uses a reservoir sample among eligible workers whose cached departure is in the next hour. The corrected cohort uses the schedule system's bounded load-repair examples, retains raw and normalized ends, and immediately observes current/past shifts with an explicit partial initial-window flag. A past shift does not become an inferred missed shift. These targeted samples are not citywide attendance estimates or randomized treatment groups. Each record retains its original full entity identity, employer and schedule. Changes censor the record. Sample gaps invalidate window-coverage claims. A snapshot or observed queued trip is not a confirmed completed journey. The observer itself never changes gameplay.

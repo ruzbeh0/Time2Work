@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+ <ItemGroup>
+  <Compile Include="../../NightShift/Utils/WorkJourneyWindowPolicy.cs" Link="Production/WorkJourneyWindowPolicy.cs" />
+  <Compile Include="../../NightShift/Utils/PersistentWorkFailurePolicy.cs" Link="Production/PersistentWorkFailurePolicy.cs" />
+  <Compile Include="../../NightShift/Utils/FailedEmployerCooldown.cs" Link="Production/FailedEmployerCooldown.cs" />
+ </ItemGroup>
+</Project>

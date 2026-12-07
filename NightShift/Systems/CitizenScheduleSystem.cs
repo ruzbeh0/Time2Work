@@ -40,6 +40,13 @@ namespace Time2Work.Systems
         private EntityQuery m_AllCitizenScheduleQuery;
         private EntityQuery m_NewCitizenScheduleQuery;
         private EntityQuery m_InactiveCitizenScheduleQuery;
+        private EntityQuery m_WorkEndRepairQuery;
+        private bool m_WorkEndsPending = true;
+#if RT_WORK_PROBES
+        internal readonly WorkEndRepairRecord[] EndRepairExamples = new WorkEndRepairRecord[32];
+        internal bool EndRepairsCompleted => !m_WorkEndsPending;
+        internal int EndRepairCount;
+#endif
 #if DEBUG
         private long m_LastLifecycleReportHour = -1;
         private int m_InactiveSchedulesRemoved;
@@ -110,6 +117,11 @@ namespace Time2Work.Systems
             });
             this.m_TimeDataQuery = this.GetEntityQuery(ComponentType.ReadOnly<Game.Common.TimeData>());
             m_InactiveCitizenScheduleQuery = CreateInactiveScheduleQuery();
+            m_WorkEndRepairQuery = GetEntityQuery(new EntityQueryDesc
+            {
+                All = new[] { ComponentType.ReadOnly<Citizen>(), ComponentType.ReadOnly<Worker>(), ComponentType.ReadWrite<CitizenSchedule>() },
+                None = new[] { ComponentType.Exclude<Deleted>(), ComponentType.Exclude<Temp>() }
+            });
             this.m_PopulationQuery = this.GetEntityQuery(ComponentType.ReadOnly<Population>());
             this.RequireAnyForUpdate(m_AllCitizenScheduleQuery, m_NewCitizenScheduleQuery, m_InactiveCitizenScheduleQuery);
             this.m_daytype = WeekSystem.currentDayOfTheWeek;
@@ -140,6 +152,11 @@ namespace Time2Work.Systems
             base.OnGamePreload(purpose, mode);
             lastUpdatedDay = -1;
             lastUpdatedDayTypeRevision = -1;
+            m_WorkEndsPending = true;
+#if RT_WORK_PROBES
+            Array.Clear(EndRepairExamples, 0, EndRepairExamples.Length);
+            EndRepairCount = 0;
+#endif
 #if DEBUG
             m_LastLifecycleReportHour = -1;
             m_InactiveSchedulesRemoved = 0;
@@ -171,6 +188,59 @@ namespace Time2Work.Systems
 #endif
         }
 
+        // One cache migration per city/load, before acquiring or refreshing the
+        // schedule jobs' handles. Only end_work changes; no structural writes,
+        // schedule redraw, job layout changes or new producer jobs are involved.
+        private void NormalizeLoadedWorkEnds(DateTime now)
+        {
+            if (!m_WorkEndsPending) return;
+            var schedules = GetComponentLookup<CitizenSchedule>(false);
+#if RT_WORK_PROBES
+            var workers = GetComponentLookup<Worker>(true);
+            var citizens = GetComponentLookup<Citizen>(true);
+#endif
+            Dependency.Complete();
+            m_WorkEndRepairQuery.CompleteDependency();
+            using var entities = m_WorkEndRepairQuery.ToEntityArray(Allocator.Temp);
+#if RT_WORK_PROBES
+            var probeLog = Colossal.Logging.LogManager.GetLogger("Time2Work.WorkDepartureProbe").SetShowsErrorsInUI(false);
+            probeLog.effectivenessLevel = Colossal.Logging.Level.Info;
+            var random = new System.Random(34721);
+            int eligible = 0, nonfinite = 0, malformed = 0;
+#endif
+            foreach (var entity in entities)
+            {
+                var schedule = schedules[entity];
+                float raw = schedule.end_work;
+                if (!WorkScheduleTimePolicy.TryNormalizeSavedEnd(schedule.day, schedule.go_to_work, schedule.start_work, raw, out float end))
+                {
+#if RT_WORK_PROBES
+                    if (schedule.day != -1000 && !math.isfinite(raw)) nonfinite++;
+                    else if (schedule.day != -1000 && (!WorkScheduleTimePolicy.IsClock(schedule.go_to_work) || !WorkScheduleTimePolicy.IsClock(schedule.start_work))) malformed++;
+#endif
+                    continue;
+                }
+                schedule.end_work = end;
+                schedules[entity] = schedule;
+#if RT_WORK_PROBES
+                EndRepairCount++;
+                var worker = workers[entity];
+                if (schedule.dayoff || (schedule.work_from_home && worker.m_Level >= 3) ||
+                    (citizens[entity].m_State & (CitizenFlags.Tourist | CitizenFlags.Commuter | CitizenFlags.MovingAwayReachOC)) != 0) continue;
+                int seen = ++eligible;
+                int pick = seen <= EndRepairExamples.Length ? seen - 1 : random.Next(seen);
+                if (pick < EndRepairExamples.Length)
+                    EndRepairExamples[pick] = new WorkEndRepairRecord { Citizen = entity, ScheduleDay = schedule.day, RawEnd = raw, NormalizedEnd = end };
+#endif
+            }
+            m_WorkEndsPending = false;
+#if RT_WORK_PROBES
+            probeLog.Info($"Work end cache normalization {now:yyyy-MM-dd HH:mm}: repaired={EndRepairCount}, eligible-onsite-repairs={eligible}, nonfinite-skipped={nonfinite}, malformed-start-skipped={malformed}. Only end_work changed; initial transition after load is not a clean full-shift comparison.");
+            foreach (var record in EndRepairExamples)
+                if (record != null) probeLog.Info($"Work end repaired example: citizen={record.Citizen}, schedule-day={record.ScheduleDay}, raw-end={record.RawEnd:R}, normalized-end={record.NormalizedEnd:R}.");
+#endif
+        }
+
         protected override void OnUpdate()
         {
             if (!WeekSystem.initialized)
@@ -181,6 +251,7 @@ namespace Time2Work.Systems
 
             DateTime currentDateTime = m_TimeSystem.GetCurrentDateTime();
             RemoveInactiveSchedules(currentDateTime);
+            NormalizeLoadedWorkEnds(currentDateTime);
             int day = currentDateTime.Day;
 
             //Mod.log.Info("CitizenScheduleSystem OnUpdate");
