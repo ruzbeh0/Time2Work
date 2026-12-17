@@ -1,5 +1,7 @@
 # Time UI and nighttime notification checks
 
+The harness runs the production simulation clock and calls the ticks subscription directly. It checks startup without settings, disposal during an extended day, fractional time factors, and restoration of live settings.
+
 Run from the RealisticTrips repository root:
 
 ```powershell

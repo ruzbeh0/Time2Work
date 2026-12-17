@@ -557,8 +557,7 @@ namespace Time2Work.Systems
             ResourcePrefabs prefabs = this.m_ResourceSystem.GetPrefabs();
             TimeData singleton = TimeData.GetSingleton(this.m_TimeDataQuery);
             int sampleCount = this.m_CityStatisticsSystem.sampleCount;
-            //sampleCount = (int)(sampleCount * Mod.m_Setting.slow_time_factor);
-            int num1 = (int)(math.min(this.m_SampleRange + 1, sampleCount) * Mod.m_Setting.slow_time_factor);
+            int num1 = (int)(math.min(this.m_SampleRange + 1, sampleCount) * Time2WorkTimeSystem.CurrentTimeFactor);
             if (sampleCount <= 1)
             {
                 var tempDataPoints = new NativeList<DataPoint>(1, Allocator.TempJob);
@@ -697,11 +696,12 @@ namespace Time2Work.Systems
             NativeList<Time2WorkStatisticsUISystem.DataPoint> dataPoints = new NativeList<Time2WorkStatisticsUISystem.DataPoint>(data.Length / sampleInterval, (AllocatorManager.AllocatorHandle)Allocator.Temp);
             int num1 = 0;
             uint x = (uint)math.max((int)this.m_CityStatisticsSystem.GetSampleFrameIndex(samples - range) - (int)timeData.m_FirstFrame, 0);
-            x += (uint)(8192f * (Mod.m_Setting.slow_time_factor - 1f));
+            float timeFactor = Time2WorkTimeSystem.CurrentTimeFactor;
+            x += (uint)(8192f * (timeFactor - 1f));
             //Mod.log.Info($"range:{range}, samples:{samples}, sampleInterval:{sampleInterval}, x:{x}");
             dataPoints.Add(new Time2WorkStatisticsUISystem.DataPoint()
             {
-                x = (long)(uint)math.max((long)x, (long)(this.m_TimeUISystem.GetTicks() - (int)(8192f * this.m_SampleRange * Mod.m_Setting.slow_time_factor))),
+                x = (long)(uint)math.max((long)x, (long)(this.m_TimeUISystem.GetTicks() - (int)(8192f * this.m_SampleRange * timeFactor))),
                 y = data[0]
             });
             //Mod.log.Info($"1-x:{(long)(uint)math.max((long)x, (long)(this.m_TimeUISystem.GetTicks() - (int)(8192f * this.m_SampleRange * Mod.m_Setting.slow_time_factor)))},y:{data[0]}");
@@ -713,7 +713,7 @@ namespace Time2Work.Systems
                     if (num1 % sampleInterval == 0)
                     {
                         uint sampleFrameIndex = this.m_CityStatisticsSystem.GetSampleFrameIndex(samples - range + index);
-                        sampleFrameIndex += (uint)(8192f * (Mod.m_Setting.slow_time_factor - 1f));
+                        sampleFrameIndex += (uint)(8192f * (timeFactor - 1f));
                         //Mod.log.Info($"2-sampleFrameIndex:{sampleFrameIndex},firstFrame:{timeData.m_FirstFrame}");
                         if(sampleFrameIndex < timeData.m_FirstFrame ||
                             (timeData.m_FirstFrame != 0 && sampleFrameIndex / timeData.m_FirstFrame > 500))
@@ -733,7 +733,7 @@ namespace Time2Work.Systems
             int sampleFrameIndex1 = (int)this.m_CityStatisticsSystem.GetSampleFrameIndex(samples);
             ref NativeList<Time2WorkStatisticsUISystem.DataPoint> local1 = ref dataPoints;
             Time2WorkStatisticsUISystem.DataPoint dataPoint = new Time2WorkStatisticsUISystem.DataPoint();
-            dataPoint.x = (long)(uint)(this.m_TimeUISystem.GetTicks() + (int)(183f * Mod.m_Setting.slow_time_factor));
+            dataPoint.x = (long)(uint)(this.m_TimeUISystem.GetTicks() + (int)(183f * timeFactor));
             ref Time2WorkStatisticsUISystem.DataPoint local2 = ref dataPoint;
             ref NativeArray<long> local3 = ref data;
             long num2 = local3[local3.Length - 1];

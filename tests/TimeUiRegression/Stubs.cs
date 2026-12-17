@@ -41,6 +41,7 @@ namespace Unity.Entities
         private IEnumerable<Entity> Matching => manager.Data.Where(kv => types.All(t => t.Excluded != kv.Value.ContainsKey(t.Type))).Select(kv => kv.Key);
         public bool IsEmptyIgnoreFilter => !Matching.Any();
         public T GetSingleton<T>() => manager.GetComponentData<T>(Matching.Single());
+        public Entity GetSingletonEntity() => Matching.Single();
         public Unity.Collections.NativeArray<Entity> ToEntityArray(Unity.Collections.Allocator allocator) => new(Matching.ToArray());
     }
     public class World
@@ -73,6 +74,7 @@ namespace Game
     {
         public Unity.Entities.World World; public Unity.Entities.EntityManager EntityManager => World.EntityManager;
         protected Unity.Entities.EntityQuery GetEntityQuery(params Unity.Entities.ComponentType[] types) => new(EntityManager, types);
+        protected void RequireForUpdate(Unity.Entities.EntityQuery query) { }
         protected virtual void OnCreate() { } protected virtual void OnUpdate() { } protected virtual void OnDestroy() { }
         protected virtual void OnGamePreload(Colossal.Serialization.Entities.Purpose purpose, GameMode mode) { }
         protected virtual void OnGameLoaded(Colossal.Serialization.Entities.Context context) { }
@@ -104,7 +106,12 @@ namespace Game.Input
         public void Disconnect() => EventActiveDeviceDisconnected?.Invoke();
     }
 }
-namespace Game.Simulation { public class SimulationSystem { public uint frameIndex; public float selectedSpeed = 1; } }
+namespace Game.Serialization { }
+namespace Game.Simulation
+{
+    public class SimulationSystem { public uint frameIndex; public float selectedSpeed = 1; }
+    public static class TimeSystem { public const int kTicksPerDay = 262144; }
+}
 namespace Game.Rendering { public class LightingSystem { public enum State { Invalid, Day, Night } public State state; } }
 namespace Game.Common { public struct Deleted { } public struct TimeData { public uint m_FirstFrame; public float TimeOffset; public int m_StartingYear; public float GetDateOffset(int days) => 0; public static TimeData GetSingleton(Unity.Entities.EntityQuery query) => query.GetSingleton<TimeData>(); } }
 namespace Game.Tools { public struct Temp { } public struct Hidden { } }
@@ -159,6 +166,7 @@ namespace UnityEngine
         public static int RoundToInt(float value) => (int)MathF.Round(value);
         public static int FloorToInt(float value) => (int)MathF.Floor(value);
         public static float Floor(float value) => MathF.Floor(value);
+        public static float Repeat(float value, float length) => value - MathF.Floor(value / length) * length;
         public static int Clamp(int value, int min, int max) => Math.Clamp(value, min, max);
         public static float Pow(float value, float power) => MathF.Pow(value, power);
         public static float Log(float value, float power) => MathF.Log(value, power);
@@ -168,11 +176,11 @@ namespace UnityEngine.Scripting { [AttributeUsage(AttributeTargets.All)] public 
 namespace Time2Work
 {
     public class Setting { public float slow_time_factor = 2; }
-    public static class Mod { public static Setting m_Setting = new(); }
-    public class Time2WorkTimeSystem
+    public class TestLog { public void Info(string message) { } }
+    public static class Mod { public static Setting m_Setting = new(); public static TestLog log = new(); }
+    public partial class Time2WorkTimeSystem
     {
-        public static int kTicksPerDay = 524288; public float normalizedTime = 0.5f; public int Hour;
-        public DateTime GetCurrentDateTime() => new DateTime(2026, 1, 1, Hour, 0, 0);
-        public static int GetDay(uint frame, Game.Common.TimeData data) => (int)(frame - data.m_FirstFrame) / kTicksPerDay;
+        // Place the production clock inside a specific hour for notification tests.
+        public int Hour { set => m_Time = (value + 0.5f) / 24f; }
     }
 }

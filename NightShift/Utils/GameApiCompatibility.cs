@@ -11,7 +11,6 @@ namespace Time2Work.Utils
 {
     internal static class GameApiCompatibility
     {
-        internal static int ValidatedHappinessTimeDataStores { get; private set; }
         // Check contracts before disabling any vanilla system. A matching
         // assembly reference alone does not validate reflection/Harmony targets.
         public static void Validate()
@@ -35,8 +34,6 @@ namespace Time2Work.Utils
             RequireField(typeof(CityServiceBudgetSystem), "m_Expenses", typeof(NativeArray<int>));
             RequireField(typeof(CityServiceBudgetSystem), "m_ExpensesTemp", typeof(NativeArray<int>));
             ValidateDeclaredHarmonyTargets();
-            HappinessTimeDataPatchContract.ValidateOriginal();
-            ValidatedHappinessTimeDataStores = 1;
         }
 
         private static void RequireField(Type type, string name, Type fieldType)

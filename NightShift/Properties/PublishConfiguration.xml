@@ -133,15 +133,16 @@ There are also other four plots comparing the three day types: Weekday, Average 
 	<!--Link to the forum post where the mod can be discussed-->
 	<ForumLink Value="https://forum.paradoxplaza.com/forum/threads/time2work-mod.1655887/" />
 	<!--Version of the mod-->
-	<ModVersion Value="3.1" />
+	<ModVersion Value="3.3" />
 	<!--Recommended version of the base game to use the mod-->
 	<GameVersion Value="1.7.*" />
 	<!--Dependency for the mod, can be set multiple times-->
 	<Dependency Id="75426" />
 	<Dependency Id="121812" />
 	<ChangeLog>
-* Fixed work-shift endings around midnight, including schedules loaded from existing saves.
-* Improved recovery of workers blocked by stale leisure or abandoned work-trip state while preserving normal departure restrictions.
+* Fixed a startup conflict with MapExt that could prevent Realistic Trips from loading.
+* Realistic Trips now skips the optional RealLife happiness correction if another mod makes it incompatible.
+* Fixed clock and statistics errors when settings are unavailable. The clock keeps its current day length until settings return.
 	</ChangeLog>
 	<!--External link. supported types are discord, github, youtube, twitch, x, paypal, patreon-->
 	<ExternalLink Type="github" Url="https://github.com/ruzbeh0/Time2Work" />

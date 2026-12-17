@@ -18,8 +18,41 @@ var world = new World(); var em = world.EntityManager;
 Entity Data<T>(T data) { var entity = em.CreateEntity(typeof(T)); em.SetComponentData(entity, data); return entity; }
 Data(new TimeData { m_FirstFrame = 0, m_StartingYear = 2026 });
 Data(new TimeSettingsData { m_DaysPerYear = 12 });
+var clock = world.GetOrCreateSystemManaged<Time2WorkTimeSystem>();
+Mod.m_Setting = null;
+Check(Time2WorkTimeSystem.CurrentTimeFactor == 1f, "UI reads before the first clock initialization have a usable factor");
+clock.Initialize(world);
+clock.Tick();
+Check(Time2WorkTimeSystem.kTicksPerDay == TimeSystem.kTicksPerDay, "Fresh clock without settings uses a vanilla day");
 var ui = new Time2WorkTimeUISystem(); ui.Initialize(world);
 var sim = world.GetExistingSystemManaged<SimulationSystem>();
+var ticks = (GetterValueBinding<int>)ui.Bindings["ticks"];
+sim.frameIndex = 300;
+Check(ticks.Getter() == 182 && ui.GetTicks() == 182, "Early subscription without settings uses the initialized clock");
+Mod.m_Setting = new Setting { slow_time_factor = 2f };
+Check(Time2WorkTimeSystem.CurrentTimeFactor == 2f && ticks.Getter() == 0,
+    "UI reads live settings even before the next simulation update");
+clock.Tick();
+Check(Time2WorkTimeSystem.kTicksPerDay == 524288 && ticks.Getter() == 0, "Clock adopts restored settings");
+Mod.m_Setting = null;
+Check(ticks.Getter() == 0, "Subscription after disposal preserves the last factor before any UI update");
+clock.Tick();
+Check(Time2WorkTimeSystem.kTicksPerDay == 524288 && ui.GetTicks() == 0 && ticks.Getter() == 0,
+    "Simulation and UI retain the extended day after disposal");
+Mod.m_Setting = new Setting { slow_time_factor = 1f };
+clock.Tick();
+Check(Time2WorkTimeSystem.kTicksPerDay == TimeSystem.kTicksPerDay && ticks.Getter() == 182, "Clock resumes live settings");
+Mod.m_Setting.slow_time_factor = 3.5f;
+sim.frameIndex = 700;
+clock.Tick();
+Mod.m_Setting = null;
+clock.Tick();
+Check(Time2WorkTimeSystem.kTicksPerDay == 917504 && ticks.Getter() == 637 && ui.GetTicks() == 637,
+    "A fractional day length survives settings disposal");
+Check(Time2WorkTimeSystem.CurrentTimeFactor == 3.5f, "Statistics and ticks retain the same fractional scale");
+Mod.m_Setting = new();
+sim.frameIndex = 0;
+clock.Tick();
 var pauseBarrier = (EventBinding<bool>)ui.Bindings["simulationPausedBarrier"];
 var speedBarrier = (EventBinding<bool>)ui.Bindings["simulationSpeedModeBarrier"];
 var setPaused = (TriggerBinding<bool>)ui.Bindings["setSimulationPaused"];

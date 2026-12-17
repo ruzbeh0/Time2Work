@@ -59,11 +59,7 @@ namespace Time2Work
                 };  
 
             }), (IWriter<Time2WorkTimeUISystem.TimeSettings>)new ValueWriter<Time2WorkTimeUISystem.TimeSettings>()));
-            this.AddUpdateBinding((IUpdateBinding)new GetterValueBinding<int>("time", "ticks", (Func<int>)(() =>
-            {
-                float num = 182.044449f * Mod.m_Setting.slow_time_factor;
-                return Mathf.FloorToInt(Mathf.Floor((float)(this.m_SimulationSystem.frameIndex - TimeData.GetSingleton(this.m_TimeDataQuery).m_FirstFrame) / num) * num);
-            })));
+            this.AddUpdateBinding(new GetterValueBinding<int>("time", "ticks", GetTicks));
             this.AddUpdateBinding((IUpdateBinding)new GetterValueBinding<int>("time", "day", (Func<int>)(() => (int)Math.Ceiling((double)Time2WorkTimeSystem.GetDay(this.m_SimulationSystem.frameIndex, TimeData.GetSingleton(this.m_TimeDataQuery))))));
             //Mod.log.Info(this.m_TimeSystem.normalizedTime);
             this.AddUpdateBinding((IUpdateBinding)new GetterValueBinding<LightingSystem.State>("time", "lightingState", (Func<LightingSystem.State>)(() =>
@@ -187,7 +183,7 @@ namespace Time2Work
         public int GetTicks()
         {
 
-            float num = 182.044449f * Mod.m_Setting.slow_time_factor;
+            float num = 182.044449f * Time2WorkTimeSystem.CurrentTimeFactor;
             return Mathf.FloorToInt(Mathf.Floor((float)(this.m_SimulationSystem.frameIndex - TimeData.GetSingleton(this.m_TimeDataQuery).m_FirstFrame) / num) * num);
         }
 

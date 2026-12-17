@@ -5,6 +5,8 @@ using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using HarmonyLib;
+using Time2Work.Utils;
 
 internal static class Program
 {
@@ -29,27 +31,57 @@ internal static class Program
             checks++;
         }
         Time2Work.Utils.GameApiCompatibility.Validate();
-        Check(Time2Work.Utils.GameApiCompatibility.ValidatedHappinessTimeDataStores == 1,
+        HappinessTimeDataPatchContract.ValidateOriginal();
+        Check(HappinessTimeDataPatchContract.CountOriginalStores() == 1,
             "Installed native happiness OnUpdate contains exactly one guarded time-data store");
-        var method = HarmonyLib.AccessTools.Method(typeof(Game.Simulation.CitizenHappinessSystem), "OnUpdate");
         var job = HarmonyLib.AccessTools.Inner(typeof(Game.Simulation.CitizenHappinessSystem), "CitizenHappinessJob");
         var field = HarmonyLib.AccessTools.Field(job, "m_TimeData");
-        var original = new List<HarmonyLib.CodeInstruction> { new HarmonyLib.CodeInstruction(OpCodes.Stfld, field) };
         MethodInfo correction = typeof(Program).GetMethod(nameof(Correct), BindingFlags.Static | BindingFlags.NonPublic);
-        var result = Time2Work.Utils.HappinessTimeDataPatchContract.Insert(original, correction);
-        Check(result.Count == original.Count + 1 && result.Count(i => Equals(i.operand, correction)) == 1,
-            "Production insertion adds one correction for the validated field");
-        bool refusedMissing = false;
-        try { Time2Work.Utils.HappinessTimeDataPatchContract.Insert(Array.Empty<HarmonyLib.CodeInstruction>(), correction); }
-        catch (NotSupportedException) { refusedMissing = true; }
-        Check(refusedMissing, "Missing target fails explicitly");
-        var store = original[0];
-        bool refusedDuplicate = false;
-        try { Time2Work.Utils.HappinessTimeDataPatchContract.Insert(new[] { store, store }, correction); }
-        catch (NotSupportedException) { refusedDuplicate = true; }
-        Check(refusedDuplicate, "Duplicate target fails explicitly");
+        void ExpectCorrection(FieldInfo target)
+        {
+            var store = new CodeInstruction(OpCodes.Stfld, target);
+            store.labels.Add(default);
+            var result = HappinessTimeDataPatchContract.Insert(new[] { store }, correction,
+                warning => throw new InvalidOperationException(warning));
+            Check(result.Count == 2 && result[0].opcode == OpCodes.Call && Equals(result[0].operand, correction)
+                && result[1] == store && store.labels.Count == 0 && result[0].labels.Count == 1,
+                "Correction and branch label precede " + target.DeclaringType.FullName);
+        }
+
+        void ExpectSkipped(params FieldInfo[] targets)
+        {
+            var instructions = targets.Select(t => new CodeInstruction(OpCodes.Stfld, t)).ToList();
+            instructions.Add(new CodeInstruction(OpCodes.Ret));
+            instructions[0].labels.Add(default);
+            var warnings = new List<string>();
+            var result = HappinessTimeDataPatchContract.Insert(instructions, correction, warnings.Add);
+            Check(warnings.Count == 1 && result.SequenceEqual(instructions) && result[0].labels.Count == 1,
+                "Unsupported chain stays intact and warns once");
+        }
+
+        ExpectCorrection(field);
+        foreach (char mode in "ABCD") ExpectCorrection(MapField(mode));
+        ExpectSkipped();
+        ExpectSkipped(field, field);
+        ExpectSkipped(field, MapField('A'));
+        ExpectSkipped(MapField('A'), MapField('B'));
+        ExpectSkipped(MapField('E'));
+        ExpectSkipped(MapField('A', "OtherMod"));
+        ExpectSkipped(MapField('A', fieldType: typeof(int)));
+        ExpectSkipped(MapField('A', isStatic: true));
         Console.WriteLine($"PASS: {checks} installed-game metadata/IL checks; no Unity objects, jobs, Harmony installation or native calls executed.");
         return 0;
+    }
+
+    private static FieldInfo MapField(char mode, string assembly = "MapExt2", Type fieldType = null, bool isStatic = false)
+    {
+        var module = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(assembly), AssemblyBuilderAccess.Run)
+            .DefineDynamicModule("TestJobs");
+        var job = module.DefineType($"MapExtPDX.Mode{mode}.CitizenHappinessJob",
+            TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.SequentialLayout, typeof(ValueType));
+        job.DefineField("m_TimeData", fieldType ?? typeof(Game.Common.TimeData),
+            FieldAttributes.Public | (isStatic ? FieldAttributes.Static : 0));
+        return job.CreateType().GetField("m_TimeData");
     }
 
     private static Game.Common.TimeData Correct(Game.Common.TimeData data) => data;

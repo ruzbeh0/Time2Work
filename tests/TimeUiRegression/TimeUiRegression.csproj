@@ -4,6 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings><Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../NightShift/Systems/Time2WorkTimeSystem.cs" Link="Production/Time2WorkTimeSystem.cs" />
     <Compile Include="../../NightShift/Systems/Time2WorkTimeUISystem.cs" Link="Production/Time2WorkTimeUISystem.cs" />
     <Compile Include="../../NightShift/Systems/CompanyDisableNightNotificationSystem.cs" Link="Production/CompanyDisableNightNotificationSystem.cs" />
   </ItemGroup>

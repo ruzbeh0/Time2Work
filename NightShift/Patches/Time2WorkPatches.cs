@@ -94,16 +94,32 @@ namespace Time2Work.Patches
         [HarmonyPrefix]
         static bool TimeSystemPatches_GetDay(uint frame, TimeData data, ref int __result, TimeSystem __instance)
         {
+            // Patches can run before the replacement clock's OnCreate.
+            if (Time2WorkTimeSystem.kTicksPerDay <= 0) return true;
             __result = Time2WorkTimeSystem.GetDay(frame, data);
             return false;
         }
 
-        [HarmonyPatch(typeof(CitizenHappinessSystem), "OnUpdate")]
-        [HarmonyTranspiler]
+        // Keep this optional RealLife correction outside the required PatchAll pass.
+        internal static void TryPatchCitizenHappiness(Harmony harmony)
+        {
+            try
+            {
+                Utils.HappinessTimeDataPatchContract.ValidateOriginal();
+                var target = AccessTools.Method(typeof(CitizenHappinessSystem), "OnUpdate");
+                var transpiler = new HarmonyMethod(typeof(Time2WorkPatches), nameof(CitizenHappinessSystem_OnUpdate_Transpiler));
+                harmony.Patch(target, transpiler: transpiler);
+            }
+            catch (Exception ex)
+            {
+                Mod.log.Warn($"Skipping RealLife happiness time correction: {ex.GetBaseException().Message}");
+            }
+        }
+
         static IEnumerable<CodeInstruction> CitizenHappinessSystem_OnUpdate_Transpiler(IEnumerable<CodeInstruction> instructions)
         {
             MethodInfo correctionMethod = AccessTools.Method(typeof(Time2WorkPatches), nameof(GetCitizenHappinessTimeData));
-            return Utils.HappinessTimeDataPatchContract.Insert(instructions, correctionMethod);
+            return Utils.HappinessTimeDataPatchContract.Insert(instructions, correctionMethod, message => Mod.log.Warn(message));
         }
 
         public static TimeData GetCitizenHappinessTimeData(TimeData data)
@@ -113,7 +129,11 @@ namespace Time2Work.Patches
                 return data;
             }
 
-            SimulationSystem simulationSystem = World.DefaultGameObjectInjectionWorld.GetExistingSystemManaged<SimulationSystem>();
+            var world = World.DefaultGameObjectInjectionWorld;
+            if (world == null || !world.IsCreated)
+                return data;
+
+            SimulationSystem simulationSystem = world.GetExistingSystemManaged<SimulationSystem>();
             if (simulationSystem == null)
             {
                 return data;

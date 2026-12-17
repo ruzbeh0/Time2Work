@@ -2,7 +2,6 @@
 using Game.Prefabs;
 using Game.Simulation;
 using Game.Common;
-using HarmonyLib;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,6 +21,17 @@ namespace Time2Work
         private SimulationSystem m_SimulationSystem;
         public static int kTicksPerDay;
         public static float timeReductionFactor;
+
+        // UI subscriptions may still request data after the mod releases its settings.
+        internal static float CurrentTimeFactor
+        {
+            get
+            {
+                float factor = Mod.m_Setting?.slow_time_factor ?? timeReductionFactor;
+                return factor > 0f ? factor : 1f;
+            }
+        }
+
         private float m_Time;
         private float m_Date;
         private int m_Year = 1;
@@ -39,17 +49,15 @@ namespace Time2Work
             this.RequireForUpdate(this.m_TimeSettingGroup);
             this.RequireForUpdate(this.m_TimeDataQuery);
 
-            if(Mod.m_Setting.slow_time_factor != 1f)
-            {
-                timeReductionFactor = Mod.m_Setting.slow_time_factor;
-                kTicksPerDay = (int)Math.Floor(timeReductionFactor * TimeSystem.kTicksPerDay);
-            } else
-            {
-                kTicksPerDay = TimeSystem.kTicksPerDay;
-                timeReductionFactor = 1f;
-            }
+            SetTimeFactor(Mod.m_Setting?.slow_time_factor ?? 1f);
             
             Mod.log.Info($"Day has {kTicksPerDay} ticks, Reduction Factor: {timeReductionFactor}");
+        }
+
+        private static void SetTimeFactor(float factor)
+        {
+            timeReductionFactor = factor;
+            kTicksPerDay = (int)Math.Floor(factor * TimeSystem.kTicksPerDay);
         }
 
         protected int GetTicks(uint frameIndex, TimeSettingsData settings, TimeData data)
@@ -200,16 +208,11 @@ namespace Time2Work
             this.m_Year = this.GetYear(singleton1, singleton2);
             this.m_DaysPerYear = singleton1.m_DaysPerYear;
 
-            if (Mod.m_Setting.slow_time_factor != 1f)
-            {
-                timeReductionFactor = Mod.m_Setting.slow_time_factor;
-                kTicksPerDay = (int)Math.Floor(timeReductionFactor * TimeSystem.kTicksPerDay);
-            }
-            else
-            {
-                kTicksPerDay = TimeSystem.kTicksPerDay;
-                timeReductionFactor = 1f;
-            }
+            // A registered clock can outlive the settings during disposal. Keep its
+            // current day length until settings are available again.
+            var settings = Mod.m_Setting;
+            if (settings != null)
+                SetTimeFactor(settings.slow_time_factor);
 
             //Mod.log.Info($"Update Time: time:{this.m_Time}, date:{this.m_Date}, year:{this.m_Year}");
         }

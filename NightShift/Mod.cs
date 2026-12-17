@@ -96,6 +96,24 @@ namespace Time2Work
             AssetDatabase.global.LoadSettings(nameof(Time2Work), m_Setting, new Setting(this));
             //AssetDatabase.global.LoadSettings("data_" + nameof(Time2Work), m_ModData, new ModData(this));
 
+            // Finish required patches before replacing or scheduling any systems.
+            var harmony = new Harmony(harmonyID);
+            try
+            {
+                harmony.PatchAll(typeof(Mod).Assembly);
+            }
+            catch
+            {
+                harmony.UnpatchAll(harmonyID);
+                throw;
+            }
+
+            if (realLifePresent)
+                Patches.Time2WorkPatches.TryPatchCitizenHappiness(harmony);
+
+            foreach (var patchedMethod in harmony.GetPatchedMethods())
+                log.Info($"Patched: {patchedMethod.DeclaringType?.FullName}.{patchedMethod.Name}");
+
             // Disable original systems
             World.DefaultGameObjectInjectionWorld.GetOrCreateSystemManaged<Game.Simulation.CitizenBehaviorSystem>().Enabled = false;
             World.DefaultGameObjectInjectionWorld.GetOrCreateSystemManaged<Game.Simulation.CitizenTravelPurposeSystem>().Enabled = false;
@@ -183,18 +201,6 @@ namespace Time2Work
             updateSystem.UpdateBefore<DemandParameterUpdaterSystem>(SystemUpdatePhase.PrefabReferences);
             CitizenScheduleSection citizenScheduleSection = World.DefaultGameObjectInjectionWorld?.GetOrCreateSystemManaged<CitizenScheduleSection>();
             
-
-            //Harmony
-            var harmony = new Harmony(harmonyID);
-            //Harmony.DEBUG = true;
-            harmony.PatchAll(typeof(Mod).Assembly);
-            var patchedMethods = harmony.GetPatchedMethods().ToArray();
-            log.Info($"Plugin {harmonyID} made patches! Patched methods: " + patchedMethods);
-            foreach (var patchedMethod in patchedMethods)
-            {
-                //log.Info($"Patched method: {patchedMethod.Module.Name}:{patchedMethod.Name}");
-                log.Info($"Patched: {patchedMethod.DeclaringType?.FullName}.{patchedMethod.Name}");
-            }
 
 #if DEBUG
             Tests.EventSnapshotRegressionScenario.Register();

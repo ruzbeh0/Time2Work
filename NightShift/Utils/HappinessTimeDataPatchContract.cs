@@ -63,30 +63,46 @@ namespace Time2Work.Utils
             return count;
         }
 
-        internal static List<CodeInstruction> Insert(IEnumerable<CodeInstruction> instructions, MethodInfo correction)
+        internal static List<CodeInstruction> Insert(IEnumerable<CodeInstruction> instructions, MethodInfo correction,
+            Action<string> warn)
         {
             var source = instructions.ToList();
             var field = TargetField();
-            RequireSingleStore(source, field);
-            var result = new List<CodeInstruction>(source.Count + 1);
-            foreach (var instruction in source)
+            // Harmony can rebuild the chain after load. Check the incoming IL before
+            // moving labels, so an incompatible chain can pass through unchanged.
+            int index = -1;
+            int count = 0;
+            for (int i = 0; i < source.Count; i++)
             {
-                if (instruction.opcode == OpCodes.Stfld && Equals(instruction.operand, field))
-                {
-                    var call = new CodeInstruction(OpCodes.Call, correction);
-                    call.labels.AddRange(instruction.labels);
-                    instruction.labels.Clear();
-                    result.Add(call);
-                }
-                result.Add(instruction);
+                var instruction = source[i];
+                if (instruction.opcode != OpCodes.Stfld || !(instruction.operand is FieldInfo target)) continue;
+                if (!Equals(target, field) && !IsMapExtTimeData(target)) continue;
+                index = i;
+                count++;
             }
-            return result;
+            if (count != 1)
+            {
+                warn($"Skipping RealLife happiness time correction: expected one vanilla or MapExt m_TimeData store, found {count}.");
+                return source;
+            }
+
+            var call = new CodeInstruction(OpCodes.Call, correction);
+            call.labels.AddRange(source[index].labels);
+            source[index].labels.Clear();
+            source.Insert(index, call);
+            return source;
         }
 
-        private static void RequireSingleStore(IEnumerable<CodeInstruction> instructions, FieldInfo field)
+        private static bool IsMapExtTimeData(FieldInfo field)
         {
-            int count = instructions.Count(i => i.opcode == OpCodes.Stfld && Equals(i.operand, field));
-            if (count != 1) throw UnexpectedCount(count);
+            // MapExt2 replaces the job and remaps stfld to its mode-specific struct.
+            var job = field.DeclaringType;
+            if (field.IsStatic || field.Name != "m_TimeData" || field.FieldType != typeof(TimeData) ||
+                job == null || !job.IsValueType || job.Assembly.GetName().Name != "MapExt2") return false;
+            return job.FullName == "MapExtPDX.ModeA.CitizenHappinessJob" ||
+                   job.FullName == "MapExtPDX.ModeB.CitizenHappinessJob" ||
+                   job.FullName == "MapExtPDX.ModeC.CitizenHappinessJob" ||
+                   job.FullName == "MapExtPDX.ModeD.CitizenHappinessJob";
         }
 
         private static NotSupportedException UnexpectedCount(int count) => new NotSupportedException(
