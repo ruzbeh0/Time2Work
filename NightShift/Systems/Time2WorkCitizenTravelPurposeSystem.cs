@@ -749,7 +749,8 @@ namespace Time2Work
                                 if (this.m_Shopping.TryGetComponent(entity, out shopper))
                                 {
                                     shopper.duration += (m_NormalizedTime - shopper.start_time);
-                                    this.m_CommandBuffer.SetComponent<Shopper>(unfilteredChunkIndex, entity, shopper);
+                                    // Time2WorkLeisureSystem may have queued the removal of Shopper in the same barrier.
+                                    this.m_CommandBuffer.AddComponent<Shopper>(unfilteredChunkIndex, entity, shopper);
                                 }
                                 if (nativeArray3.Length != 0 && m_LocationVisitors.HasBuffer(nativeArray3[index].m_CurrentBuilding))
                                     m_ArriveQueue.Enqueue(new Arrive(entity, nativeArray3[index].m_CurrentBuilding, ArriveType.Visitor));
