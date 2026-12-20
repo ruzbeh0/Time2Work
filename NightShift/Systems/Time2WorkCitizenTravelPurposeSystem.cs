@@ -59,6 +59,9 @@ namespace Time2Work
 
         public override int GetUpdateInterval(SystemUpdatePhase phase) => 16;
 
+        // The vanilla system's offset. An automatic offset would also move other vanilla interval-16 systems.
+        public override int GetUpdateOffset(SystemUpdatePhase phase) => 5;
+
         protected override void OnCreate()
         {
             base.OnCreate();

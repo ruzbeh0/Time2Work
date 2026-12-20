@@ -380,5 +380,8 @@ namespace Time2Work.Systems
 
 
         public override int GetUpdateInterval(SystemUpdatePhase phase) => 16;
+
+        // Explicit, so that no automatic offset is taken and the vanilla interval-16 systems keep theirs.
+        public override int GetUpdateOffset(SystemUpdatePhase phase) => 0;
     }
 }
