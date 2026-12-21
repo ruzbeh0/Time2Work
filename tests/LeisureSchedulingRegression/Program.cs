@@ -57,6 +57,11 @@ Check(!mod.MainModule.GetTypes().Any(t => t.Name == "LeisureDiagnosticsPatches")
 Check(!mod.MainModule.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody)
     .SelectMany(m => m.Body.Instructions).Any(i => i.Operand is string text && text.Contains("RealisticTrips.LeisureDiagnostics.log")),
     "Temporary leisure journal messages must not ship.");
+Check(!mod.MainModule.GetTypes().Any(t => t.Name is "LeisureSearchTotals" or "SearchLog") &&
+    !mod.MainModule.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody)
+        .SelectMany(m => m.Body.Instructions).Any(i => i.Operand is string text &&
+            (text.Contains("LeisureSearchLog") || text.Contains("RealisticTrips.Leisure"))),
+    "Release must omit the temporary leisure search tracker and its log messages.");
 var clock = registrations.Single(r => r.Method.GenericArguments[0].Name == "Time2WorkTimeSystem" && r.Phase == simulation);
 foreach (var producer in producers)
 {
@@ -67,11 +72,22 @@ foreach (var producer in producers)
         producer.Name + " must produce before vanilla consumes, before next-frame entity destruction.");
     Check(clock.Index < stage.Index, "Clock must precede " + producer.Name + ".");
 }
-var attendance = registrations.Single(r => r.Method.GenericArguments[0].Name == "WorkAttendanceSystem");
-Check(attendance.Phase == simulation && attendance.Method.Name == "UpdateAfter" &&
-    attendance.Method.GenericArguments.Count == 2 && attendance.Method.GenericArguments[1].Name == "CitizenScheduleSystem",
-    "Attendance observations must follow schedule calculation in the simulation phase.");
+var attendanceRegistrations = registrations.Where(r => r.Method.GenericArguments[0].Name == "WorkAttendanceSystem").ToArray();
+var debugging = mod.CustomAttributes.SingleOrDefault(a => a.AttributeType.FullName == "System.Diagnostics.DebuggableAttribute");
+bool debugBuild = debugging != null && debugging.ConstructorArguments.Count == 1 &&
+    (Convert.ToInt32(debugging.ConstructorArguments[0].Value) & 256) != 0; // DisableOptimizations
+Check(attendanceRegistrations.Length == (debugBuild ? 1 : 0),
+    "Attendance observer is registered once in Debug and omitted from optimized Release builds.");
+if (attendanceRegistrations.Length != 0)
+{
+    var attendance = attendanceRegistrations.Single();
+    Check(attendance.Phase == simulation && attendance.Method.Name == "UpdateAfter" &&
+        attendance.Method.GenericArguments.Count == 2 && attendance.Method.GenericArguments[1].Name == "CitizenScheduleSystem",
+        "Attendance observations must follow schedule calculation in the simulation phase.");
+}
 var observer = mod.MainModule.GetType("Time2Work.Systems.WorkAttendanceSystem");
+Check(observer.CustomAttributes.Any(a => a.AttributeType.Name == "DisableAutoCreationAttribute"),
+    "Unregistered Release attendance observer cannot be created automatically.");
 Check(!observer.CustomAttributes.Any(a => a.AttributeType.Name == "BurstCompileAttribute") &&
     !observer.Methods.Any(m => m.CustomAttributes.Any(a => a.AttributeType.Name == "BurstCompileAttribute")),
     "Managed attendance logging cannot be registered as a Burst entry point.");

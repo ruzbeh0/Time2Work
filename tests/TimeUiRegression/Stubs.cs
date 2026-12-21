@@ -60,6 +60,25 @@ namespace Unity.Entities.UniversalDelegates { }
 namespace Unity.Collections
 {
     public enum Allocator { Temp }
+    public struct NativeList<T> : IDisposable
+    {
+        private List<T> items;
+        public NativeList(Allocator allocator) { items = new(); }
+        public bool IsCreated => items != null;
+        public int Length
+        {
+            get => items.Count;
+            set
+            {
+                if (value < items.Count) items.RemoveRange(value, items.Count - value);
+                else while (items.Count < value) items.Add(default);
+            }
+        }
+        public T this[int index] { get => items[index]; set => items[index] = value; }
+        public void Add(T value) => items.Add(value);
+        public void Clear() => items.Clear();
+        public void Dispose() { items = null; }
+    }
     public class NativeArray<T> : IDisposable, IEnumerable<T>
     {
         private readonly T[] array; public NativeArray(T[] array) { this.array = array; }
@@ -115,12 +134,13 @@ namespace Game.Simulation
 namespace Game.Rendering { public class LightingSystem { public enum State { Invalid, Day, Night } public State state; } }
 namespace Game.Common { public struct Deleted { } public struct TimeData { public uint m_FirstFrame; public float TimeOffset; public int m_StartingYear; public float GetDateOffset(int days) => 0; public static TimeData GetSingleton(Unity.Entities.EntityQuery query) => query.GetSingleton<TimeData>(); } }
 namespace Game.Tools { public struct Temp { } public struct Hidden { } }
-namespace Game.Notifications { public struct Icon { } }
+namespace Game.Notifications { public struct Icon { } public enum IconPriority { Info, Problem } }
 namespace Game.Prefabs
 {
     public struct TimeSettingsData { public int m_DaysPerYear; }
     public struct PrefabRef { public Unity.Entities.Entity m_Prefab; }
     public struct CompanyNotificationParameterData { public Unity.Entities.Entity m_NoCustomersNotificationPrefab; }
+    public struct VisitorNotificationParameterData { public Unity.Entities.Entity m_NoVisitorsNotificationPrefab; }
     public struct BuildingConfigurationData { public Unity.Entities.Entity m_HighRentNotification; }
 }
 namespace Colossal.UI.Binding
@@ -158,7 +178,46 @@ namespace Game.UI
         protected void AddUpdateBinding(Colossal.UI.Binding.IUpdateBinding binding) => Bindings.Add(binding.Key, binding);
     }
 }
-namespace Game.UI.InGame { public class GameScreenUISystem { public bool isMenuActive; } }
+namespace Game.UI.InGame
+{
+    public class GameScreenUISystem { public bool isMenuActive; }
+    public class InfoSectionBase : Game.GameSystemBase { public bool visible { get; protected set; } }
+    public class NotificationsSection : InfoSectionBase
+    {
+        private Unity.Collections.NativeList<Notification> m_NotificationsResult;
+        public void SetResults(Unity.Collections.NativeList<Notification> results) { m_NotificationsResult = results; visible = results.Length > 0; }
+        public ref Unity.Collections.NativeList<Notification> ResultsRef() => ref m_NotificationsResult;
+    }
+    public readonly struct Notification
+    {
+        public Unity.Entities.Entity entity { get; }
+        public Unity.Entities.Entity target { get; }
+        public Game.Notifications.IconPriority priority { get; }
+        public Notification(Unity.Entities.Entity prefab, Unity.Entities.Entity target, Game.Notifications.IconPriority priority = Game.Notifications.IconPriority.Info)
+        { entity = prefab; this.target = target; this.priority = priority; }
+    }
+}
+// The game's pinned Harmony runs on Unity Mono. These explicit accessors avoid
+// executing its legacy MonoMod dynamic-code generator under the .NET 11 harness.
+namespace HarmonyLib
+{
+    [AttributeUsage(AttributeTargets.Class)]
+    public class HarmonyPatch : Attribute { public HarmonyPatch(Type type, string name) { } }
+    public static class AccessTools
+    {
+        public delegate ref F FieldRef<T, F>(T instance);
+        public static FieldRef<T, F> FieldRefAccess<T, F>(string name)
+        {
+            if (typeof(T) != typeof(Game.UI.InGame.NotificationsSection) || name != "m_NotificationsResult" ||
+                typeof(F) != typeof(Unity.Collections.NativeList<Game.UI.InGame.Notification>))
+                throw new InvalidOperationException("Unexpected notification accessor contract");
+            return (T instance) => ref System.Runtime.CompilerServices.Unsafe.As<Unity.Collections.NativeList<Game.UI.InGame.Notification>, F>(
+                ref ((Game.UI.InGame.NotificationsSection)(object)instance).ResultsRef());
+        }
+        public static System.Reflection.MethodInfo PropertySetter(Type type, string name) => type.GetProperty(name).GetSetMethod(true);
+        public static T MethodDelegate<T>(System.Reflection.MethodInfo method) where T : Delegate => (T)method.CreateDelegate(typeof(T));
+    }
+}
 namespace UnityEngine
 {
     public static class Mathf

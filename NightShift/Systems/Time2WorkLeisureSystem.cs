@@ -48,6 +48,36 @@ namespace Time2Work
 
 public partial class Time2WorkLeisureSystem : GameSystemBase, IPreDeserialize
 {
+    // Serial reduction over districts only. Vanilla maintains the counts when providers change.
+    [BurstCompile]
+    private struct DistrictAvailabilityJob : IJobChunk
+    {
+        [ReadOnly] public ComponentTypeHandle<LeisureDistrict> Districts;
+        [ReadOnly] public ComponentTypeHandle<LeisureDistrictEconomy> Economies;
+        public NativeArray<int> Mask;
+
+        public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
+        {
+            var districts = chunk.GetNativeArray(ref Districts);
+            var economies = chunk.GetNativeArray(ref Economies);
+            int mask = Mask[0];
+            for (int i = 0; i < districts.Length && mask != 15; i++)
+            {
+                var district = districts[i];
+                if (district.m_ProviderCount <= 0 || (economies.Length != 0 && economies[i].m_ParkClosed))
+                    continue;
+                int types = (district.m_CityParkBuildingCount > 0 ? 1 : 0)
+                          | (district.m_ZooBuildingCount > 0 ? 2 : 0)
+                          | (district.m_NatureBuildingCount > 0 ? 4 : 0)
+                          | (district.m_AmusementBuildingCount > 0 ? 8 : 0);
+                // A district with only ordinary providers can still accept a district outing.
+                mask |= types == 0 ? 15 : types;
+            }
+            Mask[0] = mask;
+        }
+    }
+
+    private EntityQuery m_DistrictAvailabilityQuery;
 
 
 	[BurstCompile]
@@ -162,6 +192,8 @@ public partial class Time2WorkLeisureSystem : GameSystemBase, IPreDeserialize
         public float3 school_offdayprob;
         public float4 rtTypeFactors;
         public float rtTravelFactor;
+        [ReadOnly] public NativeArray<int> availableDistrictMask;
+        public float residentDistrictChance, touristDistrictChance, touristAttractionChance;
         public int avg_time_beverages, avg_time_chemicals, avg_time_convenienceFood, avg_time_electronics;
         public int avg_time_food, avg_time_media, avg_time_paper, avg_time_plastics;
         public int avg_time_meals, avg_time_entertainment;
@@ -1184,26 +1216,26 @@ private void shoppingTime(int unfilteredChunkIndex, Entity entity, Citizen citiz
 			return num3 * num * num2 * math.smoothstep(xMin, 1f, math.max(0.01f, (float)disposableIncome / (float)affluenceIncome));
 		}
 
-		private LeisureType SelectLeisureType(Entity household, bool tourist, Citizen citizenData, ref Unity.Mathematics.Random random, bool trace, ref LeisureSearchInfo searchInfo)
+		private LeisureType SelectLeisureType(Entity household, bool tourist, Citizen citizenData, uint deadline, ref Unity.Mathematics.Random random, bool trace, ref LeisureSearchInfo searchInfo)
 		{
-			if (tourist)
+			float roll = searchInfo.m_ChanceRoll = random.NextFloat();
+			float attraction = tourist ? touristAttractionChance : 0f;
+			if (roll < attraction)
 			{
-				float num = (searchInfo.m_ChanceRoll = random.NextFloat());
-				if (num < m_LeisureConfig.m_TouristAttractionChance)
-				{
-					searchInfo.m_TypeSource = LeisureTypeSource.TouristAttractionChance;
-					return LeisureType.Attractions;
-				}
-				if (rtTypeFactors.w > 0f && num < m_LeisureConfig.m_TouristAttractionChance + m_LeisureConfig.m_LeisureDistrictChance)
+				searchInfo.m_TypeSource = LeisureTypeSource.TouristAttractionChance;
+				return LeisureType.Attractions;
+			}
+			// RT sets this deadline to the next obligation, including sleep, work or school.
+			// An unavailable district or a short window returns demand to the ordinary weights.
+			float chance = tourist ? touristDistrictChance : residentDistrictChance;
+			if (LeisureDistrictDemandPolicy.WantsDistrict(roll, attraction, chance, m_SimulationFrame, deadline, ticksPerDay))
+			{
+				int index = LeisureDistrictDemandPolicy.ChooseIndex(availableDistrictMask[0], ref random);
+				if (index >= 0)
 				{
 					searchInfo.m_TypeSource = LeisureTypeSource.DistrictChance;
-					return LeisureUtils.GetRandomLeisureDistrictType(ref random);
+					return (LeisureType)((int)LeisureType.CityPark2 + index);
 				}
-			}
-			else if (rtTypeFactors.w > 0f && (searchInfo.m_ChanceRoll = random.NextFloat()) < m_LeisureConfig.m_LeisureDistrictChance)
-			{
-				searchInfo.m_TypeSource = LeisureTypeSource.DistrictChance;
-				return LeisureUtils.GetRandomLeisureDistrictType(ref random);
 			}
 			if (TryGetLeisureIncomes(household, tourist, citizenData, out var disposableIncome, out var affluenceIncome))
 			{
@@ -1221,7 +1253,7 @@ private void shoppingTime(int unfilteredChunkIndex, Entity entity, Citizen citiz
 					return leisureType;
 				}
 			}
-			UnityEngine.Debug.LogWarning("Leisure type randomization failed");
+			// Zero demand is valid when the user disables all eligible categories.
 			searchInfo.m_TypeSource = LeisureTypeSource.Failed;
 			return LeisureType.Count;
 		}
@@ -1337,7 +1369,7 @@ private void shoppingTime(int unfilteredChunkIndex, Entity entity, Citizen citiz
 			return LeisureType.Count;
 		}
 
-		private LeisureType GetLeisureType(int chunkIndex, Entity areaVisitorEntity, Entity household, bool tourist, Citizen citizenData, ref Unity.Mathematics.Random random, bool trace, ref LeisureSearchInfo searchInfo)
+		private LeisureType GetLeisureType(int chunkIndex, uint deadline, Entity areaVisitorEntity, Entity household, bool tourist, Citizen citizenData, ref Unity.Mathematics.Random random, bool trace, ref LeisureSearchInfo searchInfo)
 		{
 			LeisureState componentData = default(LeisureState);
 			if (areaVisitorEntity != Entity.Null)
@@ -1356,7 +1388,7 @@ private void shoppingTime(int unfilteredChunkIndex, Entity entity, Citizen citiz
 			{
 				return SelectDistrictLeisureType(household, tourist, citizenData, ref random, trace, ref searchInfo);
 			}
-			return SelectLeisureType(household, tourist, citizenData, ref random, trace, ref searchInfo);
+			return SelectLeisureType(household, tourist, citizenData, deadline, ref random, trace, ref searchInfo);
 		}
 
 		private void FindLeisure(int chunkIndex, Entity citizen, Entity household, Citizen citizenData, Entity areaVisitorEntity, in Leisure leisure, ref Unity.Mathematics.Random random, bool tourist)
@@ -1366,15 +1398,24 @@ private void shoppingTime(int unfilteredChunkIndex, Entity entity, Citizen citiz
 			{
 				m_SearchFrame = m_SimulationFrame
 			};
-			LeisureType leisureType = (searchInfo.m_Type = GetLeisureType(chunkIndex, areaVisitorEntity, household, tourist, citizenData, ref random, flag, ref searchInfo));
+			LeisureType leisureType = (searchInfo.m_Type = GetLeisureType(chunkIndex, leisure.m_LastPossibleFrame, areaVisitorEntity, household, tourist, citizenData, ref random, flag, ref searchInfo));
 			if (flag && m_LeisureCandidates.TryGetBuffer(citizen, out var bufferData))
 			{
 				bufferData.Clear();
 			}
-			if ((uint)leisureType < 15u)
+			if (leisureType == LeisureType.Count)
 			{
-				DebugWatchCounters.Increment(m_RequestedLeisureTypes, (int)leisureType);
+				if (flag) m_LeisureSearchInfos[citizen] = searchInfo;
+				LeaveLeisureDistrict(chunkIndex, citizen, areaVisitorEntity, leisure.m_TargetAgent,
+					AreaVisitorEventReason.InvalidDestination, areaVisitorEntity != Entity.Null, leisure.m_LastPossibleFrame);
+				m_CommandBuffer.RemoveComponent<Leisure>(chunkIndex, citizen);
+				LeisureCooldownLifecycle.Write(m_CommandBuffer, chunkIndex, citizen, new LeisureSeekerCooldown
+				{
+					m_EndFrame = m_SimulationFrame + CitizenBehaviorSystem.kLeisureSeekerCooldownFrames
+				});
+				return;
 			}
+			DebugWatchCounters.Increment(m_RequestedLeisureTypes, (int)leisureType);
 			if (LeisureUtils.IsMeetingLeisureType(leisureType))
 			{
 				if (m_Purposes.HasComponent(citizen))
@@ -2205,6 +2246,8 @@ private void shoppingTime(int unfilteredChunkIndex, Entity entity, Citizen citiz
 		m_PersonalCarSelectData = new PersonalCarSelectData(this);
 		m_EconomyParameterQuery = GetEntityQuery(ComponentType.ReadOnly<EconomyParameterData>());
 		m_LeisureParameterQuery = GetEntityQuery(ComponentType.ReadOnly<LeisureParametersData>());
+        m_DistrictAvailabilityQuery = GetEntityQuery(ComponentType.ReadOnly<LeisureDistrict>(),
+            ComponentType.Exclude<Temp>(), ComponentType.Exclude<Deleted>());
 		m_LeisureQuery = GetEntityQuery(ComponentType.ReadWrite<Citizen>(), ComponentType.ReadWrite<Leisure>(), ComponentType.ReadWrite<TripNeeded>(), ComponentType.ReadWrite<CurrentBuilding>(), ComponentType.Exclude<HealthProblem>(), ComponentType.Exclude<Deleted>(), ComponentType.Exclude<Temp>());
         m_OrphanArrivalEstimateQuery = GetEntityQuery(ComponentType.ReadOnly<LeisureArrivalEstimate>(),
             ComponentType.Exclude<Leisure>(), ComponentType.Exclude<Deleted>(), ComponentType.Exclude<Temp>());
@@ -2245,6 +2288,7 @@ private void shoppingTime(int unfilteredChunkIndex, Entity entity, Citizen citiz
 	[Preserve]
 	protected override void OnDestroy()
 	{
+        Dependency.Complete();
 		m_LeisureQueue.Dispose();
         m_LeisureLogQueue.Dispose();
 		m_RequestedLeisureTypes.Dispose();
@@ -2298,10 +2342,26 @@ private void shoppingTime(int unfilteredChunkIndex, Entity entity, Citizen citiz
 		uint updateFrameWithInterval = SimulationUtils.GetUpdateFrameWithInterval(m_SimulationSystem.frameIndex, (uint)GetUpdateInterval(SystemUpdatePhase.GameSimulation), 16);
 		float value = m_ClimateSystem.precipitation.value;
 		LeisureConfigData leisureConfig = __query_1191949483_0.GetSingleton<LeisureConfigData>();
+        float attraction = math.isfinite(leisureConfig.m_TouristAttractionChance) ? math.saturate(leisureConfig.m_TouristAttractionChance) : 0f;
+        var settings = Mod.m_Setting;
+        float residentPercent = Pick(settings.district_resident_weekday, settings.district_resident_avgday,
+            settings.district_resident_saturday, settings.district_resident_sunday);
+        float touristPercent = Pick(settings.district_tourist_weekday, settings.district_tourist_avgday,
+            settings.district_tourist_saturday, settings.district_tourist_sunday);
 		m_PersonalCarSelectData.PreUpdate(this, m_CityConfigurationSystem, m_CarPrefabQuery, Allocator.TempJob, out var jobHandle);
 		__query_1191949483_1.TryGetSingleton<LeisureDistrictConfigData>(out var value2);
+        // Same update lifetime as the resident chunk list. The world reclaims both together.
+        var districtMask = CollectionHelper.CreateNativeArray<int>(1, World.UpdateAllocator.Handle, NativeArrayOptions.ClearMemory);
+        var availability = Dependency;
+        if (!m_DistrictAvailabilityQuery.IsEmptyIgnoreFilter)
+            availability = JobChunkExtensions.Schedule(new DistrictAvailabilityJob {
+                Districts = GetComponentTypeHandle<LeisureDistrict>(true),
+                Economies = GetComponentTypeHandle<LeisureDistrictEconomy>(true),
+                Mask = districtMask
+            }, m_DistrictAvailabilityQuery, availability);
 		JobHandle jobHandle2 = JobChunkExtensions.ScheduleParallel(new LeisureJob
 		{
+            availableDistrictMask = districtMask,
             m_HouseholdMembersForMeal = GetComponentLookup<HouseholdMember>(true),
             CitizenScheduleLookup = GetComponentLookup<CitizenSchedule>(true),
             m_SpecialEventDatas = GetComponentLookup<SpecialEventData>(true),
@@ -2315,6 +2375,9 @@ private void shoppingTime(int unfilteredChunkIndex, Entity entity, Citizen citiz
             m_SocialTripsConversionChancePercent = socialTripsConversionChancePercent,
             rtTypeFactors = typeFactors,
             rtTravelFactor = travelFactor,
+            touristAttractionChance = attraction,
+            residentDistrictChance = LeisureDistrictDemandPolicy.BaseChance(residentPercent, 0f),
+            touristDistrictChance = LeisureDistrictDemandPolicy.BaseChance(touristPercent, attraction),
             ticksPerDay = Time2WorkTimeSystem.kTicksPerDay,
             school_start_time = new int3((int)Mod.m_Setting.school_start_time, (int)Mod.m_Setting.high_school_start_time, (int)Mod.m_Setting.univ_start_time),
             school_end_time = new int3((int)Mod.m_Setting.school_end_time, (int)Mod.m_Setting.high_school_end_time, (int)Mod.m_Setting.univ_end_time),
@@ -2431,7 +2494,7 @@ private void shoppingTime(int unfilteredChunkIndex, Entity entity, Citizen citiz
 			m_OutsideSearchTargetAvailability = m_OutsideSearchTargetAvailability,
 			m_TimeData = m_TimeDataQuery.GetSingleton<TimeData>(),
 			m_PopulationEntity = m_PopulationQuery.GetSingletonEntity()
-		}, m_LeisureQuery, JobUtils.CombineDependencies(base.Dependency, outJobHandle, deps, jobHandle, deps2, deps3));
+		}, m_LeisureQuery, JobUtils.CombineDependencies(availability, outJobHandle, deps, jobHandle, deps2, deps3));
 		m_EndFrameBarrier.AddJobHandleForProducer(jobHandle2);
 		m_ResourceSystem.AddPrefabsReader(jobHandle2);
 		m_PathFindSetupSystem.AddQueueWriter(jobHandle2);
@@ -2505,7 +2568,9 @@ private void shoppingTime(int unfilteredChunkIndex, Entity entity, Citizen citiz
 	[Preserve]
 	public Time2WorkLeisureSystem()
 	{
-	}private struct LeisureLogEvent
+	}
+
+    private struct LeisureLogEvent
         {
             public LeisureType leisureType;
             public Resource resource;

@@ -13,6 +13,11 @@ namespace Time2Work.Utils
         internal static bool IsDemandWindow(in SpecialEventData specialEvent, int day, float time)
             => InWindow(in specialEvent, day, time, 1.5f / 24f);
 
+        // RT 2.9.5 gave the venue a route bonus from two hours before start
+        // through the midpoint. Admission still covers the full event.
+        internal static bool IsDestinationWindow(in SpecialEventData specialEvent, int day, float time)
+            => InWindow(in specialEvent, day, time, 2f / 24f, 0.5f);
+
         internal static bool IsAttendanceWindow(in SpecialEventData specialEvent, int day, float time, float departureDelay)
         {
             if (specialEvent.duration <= 0f || !math.isfinite(time) || !math.isfinite(departureDelay)) return false;
@@ -27,12 +32,13 @@ namespace Time2Work.Utils
             return elapsed >= math.max(0f, departureDelay) && elapsed <= 90f / 1440f;
         }
 
-        private static bool InWindow(in SpecialEventData specialEvent, int day, float time, float lead)
+        private static bool InWindow(in SpecialEventData specialEvent, int day, float time, float lead, float durationFraction = 1f)
         {
             if (!math.isfinite(time) || !math.isfinite(specialEvent.start_time) ||
                 !math.isfinite(specialEvent.duration) || specialEvent.duration <= 0f) return false;
-            float relative = day - specialEvent.day + math.frac(time) - specialEvent.start_time;
-            return relative >= -lead && relative <= specialEvent.duration;
+            float eventDayTime = day - specialEvent.day + math.frac(time);
+            return eventDayTime >= specialEvent.start_time - lead &&
+                   eventDayTime <= specialEvent.start_time + specialEvent.duration * durationFraction;
         }
 
         internal static bool IgnoreCapacity(bool eventActive, bool physicalRide, bool ignore)

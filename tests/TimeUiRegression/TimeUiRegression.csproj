@@ -7,5 +7,6 @@
     <Compile Include="../../NightShift/Systems/Time2WorkTimeSystem.cs" Link="Production/Time2WorkTimeSystem.cs" />
     <Compile Include="../../NightShift/Systems/Time2WorkTimeUISystem.cs" Link="Production/Time2WorkTimeUISystem.cs" />
     <Compile Include="../../NightShift/Systems/CompanyDisableNightNotificationSystem.cs" Link="Production/CompanyDisableNightNotificationSystem.cs" />
+    <Compile Include="../../NightShift/Patches/ParkVisitorNotificationsPatch.cs" Link="Production/ParkVisitorNotificationsPatch.cs" />
   </ItemGroup>
 </Project>

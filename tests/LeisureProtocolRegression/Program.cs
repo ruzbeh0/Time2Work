@@ -5,6 +5,7 @@ using Game.Prefabs;
 using Game.Simulation;
 using Time2Work.Utils;
 using Unity.Entities;
+using Game.Agents;
 
 internal static class Program
 {

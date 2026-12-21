@@ -33,6 +33,15 @@ namespace Time2Work.Utils
             RequireField(typeof(TimeSystem), "m_Year", typeof(int));
             RequireField(typeof(CityServiceBudgetSystem), "m_Expenses", typeof(NativeArray<int>));
             RequireField(typeof(CityServiceBudgetSystem), "m_ExpensesTemp", typeof(NativeArray<int>));
+            RequireField(typeof(DistrictUpkeepSystem), "m_LeisureDistrictQuery", typeof(EntityQuery));
+            RequireField(typeof(Game.UI.InGame.NotificationsSection), "m_NotificationsResult",
+                typeof(NativeList<Game.UI.InGame.Notification>));
+            RequirePropertyAccessors(typeof(SystemBase), "Dependency", typeof(Unity.Jobs.JobHandle));
+            var visibilitySetter = AccessTools.PropertySetter(typeof(Game.UI.InGame.InfoSectionBase), "visible");
+            if (visibilitySetter == null || visibilitySetter.IsStatic ||
+                visibilitySetter.ReturnType != typeof(void) || visibilitySetter.GetParameters().Length != 1 ||
+                visibilitySetter.GetParameters()[0].ParameterType != typeof(bool))
+                throw Incompatible("InfoSectionBase.visible setter");
             ValidateDeclaredHarmonyTargets();
         }
 
@@ -49,6 +58,17 @@ namespace Time2Work.Utils
         {
             var method = AccessTools.Method(type, name, parameters);
             if (method == null || method.ReturnType != returnType)
+                throw Incompatible(type.FullName + "." + name);
+        }
+
+        private static void RequirePropertyAccessors(Type type, string name, Type propertyType)
+        {
+            var getter = AccessTools.PropertyGetter(type, name);
+            var setter = AccessTools.PropertySetter(type, name);
+            if (getter == null || setter == null || getter.IsStatic || setter.IsStatic ||
+                getter.ReturnType != propertyType || getter.GetParameters().Length != 0 ||
+                setter.ReturnType != typeof(void) || setter.GetParameters().Length != 1 ||
+                setter.GetParameters()[0].ParameterType != propertyType)
                 throw Incompatible(type.FullName + "." + name);
         }
 

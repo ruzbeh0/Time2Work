@@ -340,7 +340,7 @@ namespace Time2Work
                 m_TimeDataQuery.GetSingleton<Game.Common.TimeData>(), Time2WorkTimeSystem.kTicksPerDay);
             using (var events = m_SpecialEventsQuery.ToComponentDataArray<SpecialEventData>(Allocator.Temp))
                 foreach (var specialEvent in events)
-                    if (SpecialEventAttendancePolicy.IsDemandWindow(in specialEvent, eventDay, normalizedTime))
+                    if (SpecialEventAttendancePolicy.IsActive(in specialEvent, eventDay, normalizedTime))
                     { specialEventActive = true; break; }
 
             this.m_daytype = WeekSystem.currentDayOfTheWeek;

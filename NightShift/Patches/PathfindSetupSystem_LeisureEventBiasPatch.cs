@@ -37,7 +37,7 @@ using LeisureDistrictScore = Game.Simulation.CitizenPathfindSetup.LeisureDistric
 namespace Time2Work.Patches
 {
     // Rebased on 1.6.5 leisure selector. Adds bounded soft crowd forecasting,
-    // event bias and instance attendance policy; native eligibility remains.
+    // activity matching, event bias and instance attendance policy.
     [HarmonyPatch]
     public static class PathfindSetupSystem_LeisureEventBiasPatch
     {
@@ -157,6 +157,7 @@ namespace Time2Work.Patches
                 m_CurrentBuildings = system.GetComponentLookup<CurrentBuilding>(true),
                 m_CurrentOverlayDistricts = system.GetComponentLookup<CurrentOverlayDistrict>(true),
                 m_LeisureDistricts = system.GetComponentLookup<LeisureDistrict>(true),
+                m_DistrictEconomies = system.GetComponentLookup<LeisureDistrictEconomy>(true),
                 m_VisitedLeisures = system.GetBufferLookup<VisitedLeisures>(true),
                 m_ResourcePrefabs = resourcePrefabs,
                 m_LeisurePathfindParameters = parameters,
@@ -318,6 +319,9 @@ private struct SetupLeisureTargetJob : IJobChunk
 		public ComponentLookup<LeisureDistrict> m_LeisureDistricts;
 
 		[ReadOnly]
+		public ComponentLookup<LeisureDistrictEconomy> m_DistrictEconomies;
+
+		[ReadOnly]
 		public BufferLookup<VisitedLeisures> m_VisitedLeisures;
 
 		[ReadOnly]
@@ -409,6 +413,17 @@ private struct SetupLeisureTargetJob : IJobChunk
 				float penaltyUrgencyFactor = m_LeisurePathfindParameters.GetPenaltyUrgencyFactor(beforeSleep);
 				float penaltyUrgencyFactor2 = m_LeisurePathfindParameters.GetPenaltyUrgencyFactor(beforeWork);
 				bool trace = m_TraceCandidates && m_LeisureCandidates.HasBuffer(entity2);
+				bool districtRequest = LeisureUtils.IsLeisureDistrictType(value);
+				Entity entity5 = Entity.Null;
+				if (m_AreaVisitors.HasComponent(entity2) && m_AreaVisitors.IsComponentEnabled(entity2))
+				{
+					entity5 = m_AreaVisitors[entity2].m_VisitorEntity;
+				}
+				LeisureState districtState = default;
+				bool onRound = entity5 != Entity.Null && m_LeisureStates.TryGetComponent(entity5, out districtState)
+					&& districtState.m_LeisureDistrict != Entity.Null;
+				DynamicBuffer<VisitedLeisures> visited = default;
+				bool hasVisits = entity5 != Entity.Null && m_VisitedLeisures.TryGetBuffer(entity5, out visited) && visited.Length > 0;
 				for (int k = 0; k < nativeArray.Length; k++)
 				{
 					Entity entity4 = nativeArray[k];
@@ -444,25 +459,26 @@ private struct SetupLeisureTargetJob : IJobChunk
 						Tally(ref rejections, LeisureTargetRejection.MeetingLeisureType, trace, entity2, ref candidate);
 						continue;
 					}
+					bool sameType = value == providerData.m_LeisureType;
+					if (!LeisureDestinationPolicy.AllowsType(onRound, districtRequest, sameType))
+					{
+						// There is no wrong-type slot in the game's fixed rejection counters.
+						continue;
+					}
 					float num = 0f;
 					float num2 = 0f;
-					Entity entity5 = Entity.Null;
-					if (m_AreaVisitors.HasComponent(entity2) && m_AreaVisitors.IsComponentEnabled(entity2))
-					{
-						entity5 = m_AreaVisitors[entity2].m_VisitorEntity;
-					}
 					if (entity5 == Entity.Null && entity3 != Entity.Null && LeisureUtils.GetVisitLocation(entity4, ref m_PropertyRenters) == entity3)
 					{
 						int value2 = rejections[5] + 1;
 						rejections[5] = value2;
 						continue;
 					}
-					if (entity5 != Entity.Null && m_VisitedLeisures.TryGetBuffer(entity5, out var bufferData))
+					if (hasVisits)
 					{
 						bool flag = false;
-						for (int l = 0; l < bufferData.Length; l++)
+						for (int l = 0; l < visited.Length; l++)
 						{
-							if (bufferData[l].m_Entity == entity4)
+							if (visited[l].m_Entity == entity4)
 							{
 								flag = true;
 								break;
@@ -476,33 +492,29 @@ private struct SetupLeisureTargetJob : IJobChunk
 					}
 					CurrentOverlayDistrict overlayDistrict = AreaUtils.GetOverlayDistrict(entity4, ref m_CurrentOverlayDistricts, ref m_PropertyRenters);
 					bool flag2 = (candidate.m_PartOfLeisureDistrict = overlayDistrict.m_District != Entity.Null && m_LeisureDistricts.HasComponent(overlayDistrict.m_District));
-					bool flag3 = false;
-					bool flag4 = false;
-					bool flag5 = false;
-					if (entity5 != Entity.Null && m_LeisureStates.TryGetComponent(entity5, out var componentData2) && componentData2.m_LeisureDistrict != Entity.Null)
+					bool closed = !onRound && districtRequest && flag2 &&
+						m_DistrictEconomies.TryGetComponent(overlayDistrict.m_District, out var economy) && economy.m_ParkClosed;
+					if (!LeisureDestinationPolicy.AllowsLocation(onRound, districtRequest, flag2, closed) ||
+						(onRound && overlayDistrict.m_District != districtState.m_LeisureDistrict))
 					{
-						if (overlayDistrict.m_District != componentData2.m_LeisureDistrict)
-						{
-							Tally(ref rejections, LeisureTargetRejection.OtherDistrict, trace, entity2, ref candidate);
-							continue;
-						}
-						flag3 = m_VisitedLeisures.TryGetBuffer(entity5, out var bufferData2) && bufferData2.Length > 0;
-						flag4 = componentData2.m_VisitAmenities;
-						flag5 = true;
+						Tally(ref rejections, closed ? LeisureTargetRejection.Inactive : LeisureTargetRejection.OtherDistrict, trace, entity2, ref candidate);
+						continue;
 					}
+					bool flag3 = onRound && hasVisits;
+					bool flag4 = onRound && districtState.m_VisitAmenities;
 					if (IsBlockedByAmenityRules(flag3, flag4, value, flag2, providerData))
 					{
 						Tally(ref rejections, LeisureTargetRejection.AmenityRules, trace, entity2, ref candidate);
 						continue;
 					}
-					if (value != providerData.m_LeisureType)
+					if (!sameType)
 					{
 						num += wrongLeisureTypePenalty;
 						candidate.m_WrongTypePenalty = wrongLeisureTypePenalty;
 					}
 					if (flag2)
 					{
-						if (!flag5)
+						if (!onRound)
 						{
 							num += districtLeisureBonus;
 							candidate.m_DistrictBonus = districtLeisureBonus;
@@ -535,10 +547,11 @@ private struct SetupLeisureTargetJob : IJobChunk
 						candidate.m_StoreFillPenalty = math.lerp(m_LeisurePathfindParameters.m_StoreFillPenalty.y, m_LeisurePathfindParameters.m_StoreFillPenalty.x, t);
 						num2 += candidate.m_StoreFillPenalty;
 					}
-                    bool eventWindow = TryGetSpecialEvent(entity4, out var specialEvent) &&
+                    bool hasEvent = TryGetSpecialEvent(entity4, out var specialEvent);
+                    bool eventWindow = hasEvent &&
                         SpecialEventAttendancePolicy.IsActive(in specialEvent, m_EventDay, m_EventTime);
-                    bool eventDemand = TryGetSpecialEvent(entity4, out specialEvent) &&
-                        SpecialEventAttendancePolicy.IsDemandWindow(in specialEvent, m_EventDay, m_EventTime);
+                    bool eventDemand = LeisureDestinationPolicy.BiasEvent(sameType, hasEvent &&
+                        SpecialEventAttendancePolicy.IsDestinationWindow(in specialEvent, m_EventDay, m_EventTime));
                     bool physicalRide = LeisureUtils.TryGetRide(entity4, ref m_PropertyRenters, ref m_RideBuildings, out var _);
                     var capacity = SpecialEventAttendancePolicy.EvaluateCapacity(eventWindow, physicalRide,
                         m_IgnoreEventCapacity, m_EventCapacityMultiplier, nativeArray4[k], nativeArray5[k],

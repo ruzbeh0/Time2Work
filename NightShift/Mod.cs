@@ -26,6 +26,8 @@ namespace Time2Work
     {
         public static readonly string harmonyID = "RealisticTrips";
         public static readonly string Id = "Time2Work";
+        private VisitLocationNotificationSystem originalVisitorWarnings;
+        private VisitorWarningSystem visitorWarnings;
         public static ILog log = LogManager.GetLogger($"RealisticTrips").SetShowsErrorsInUI(false);
         public static Setting m_Setting;
         public static int numCurrentEvents = 999;
@@ -171,8 +173,19 @@ namespace Time2Work
             updateSystem.UpdateAfter<WeekSystem>(SystemUpdatePhase.GameSimulation);
             
             //updateSystem.UpdateAt<Time2WorkStorageTransferSystem>(SystemUpdatePhase.GameSimulation);
+            var nativeWarnings = World.DefaultGameObjectInjectionWorld.GetOrCreateSystemManaged<VisitLocationNotificationSystem>();
+            if (nativeWarnings.Enabled)
+            {
+                visitorWarnings = World.DefaultGameObjectInjectionWorld.GetOrCreateSystemManaged<VisitorWarningSystem>();
+                updateSystem.UpdateBefore<VisitorWarningSystem, VisitLocationNotificationSystem>(SystemUpdatePhase.GameSimulation);
+                originalVisitorWarnings = nativeWarnings;
+                nativeWarnings.Enabled = false;
+                visitorWarnings.Enabled = true;
+            }
             updateSystem.UpdateBefore<CompanyDisableNightNotificationSystem,
                 Game.Rendering.NotificationIconBufferSystem>(SystemUpdatePhase.Rendering);
+            updateSystem.UpdateAfter<ParkNightCostCollectionSystem, CityServiceBudgetSystem>(SystemUpdatePhase.ModificationEnd);
+            updateSystem.UpdateAfter<ParkNightLandBoundarySystem, DistrictUpkeepSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<Time2WorkTourismSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<Time2WorkTouristSpawnSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<Time2WorkAttractionSystem>(SystemUpdatePhase.GameSimulation);
@@ -215,11 +228,20 @@ namespace Time2Work
             log.Info(nameof(OnDispose));
 
             var world = World.DefaultGameObjectInjectionWorld;
+            if (world != null && world.IsCreated && originalVisitorWarnings != null &&
+                world.GetExistingSystemManaged<VisitLocationNotificationSystem>() == originalVisitorWarnings)
+            {
+                if (world.GetExistingSystemManaged<VisitorWarningSystem>() == visitorWarnings)
+                    visitorWarnings.Enabled = false;
+                originalVisitorWarnings.Enabled = true;
+            }
             if (world != null && world.IsCreated)
                 world.GetExistingSystemManaged<CompanyDisableNightNotificationSystem>()?.RestoreOwnedHidden();
 
             var harmony = new Harmony(harmonyID);
             harmony.UnpatchAll(harmonyID);
+            if (world != null && world.IsCreated)
+                world.GetExistingSystemManaged<ParkNightLandBoundarySystem>()?.Restore();
 
             if (m_Setting != null)
             {

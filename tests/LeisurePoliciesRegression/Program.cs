@@ -18,8 +18,13 @@ Check(!Policy.IsActive(in evening, 10, 0.88f), "Capacity relief ends after event
 Check(!Policy.IsActive(in evening, 9, 0.8f) && !Policy.IsActive(in evening, 11, 0.8f), "Stored event day prevents repeated daily relief");
 Check(Policy.IsDemandWindow(in evening, 10, 0.7f) && !Policy.IsActive(in evening, 10, 0.7f), "Pre-event destination pull remains separate from active attendance policy");
 Check(!Policy.IsDemandWindow(in evening, 10, 0.68f), "Demand starts only within the 90-minute lead window");
+Check(!Policy.IsDestinationWindow(in evening, 10, 15.99f / 24f), "No venue bonus before the two-hour lead");
+Check(Policy.IsDestinationWindow(in evening, 10, 16f / 24f), "Venue bonus starts two hours early");
+Check(Policy.IsDestinationWindow(in evening, 10, 19.5f / 24f), "Venue bonus includes midpoint");
+Check(!Policy.IsDestinationWindow(in evening, 10, 20f / 24f) && Policy.IsActive(in evening, 10, 20f / 24f), "Second half keeps attendance without venue bonus");
 
 var overnight = new SpecialEventData { day = 10, start_time = 23f / 24f, duration = 3f / 24f };
+Check(Policy.IsDestinationWindow(in overnight, 11, 0.25f / 24f) && !Policy.IsDestinationWindow(in overnight, 11, 1f / 24f), "Overnight venue bonus ends at midpoint");
 Check(Policy.IsActive(in overnight, 10, 23.5f / 24f), "Overnight event starts on its own day");
 Check(Policy.IsActive(in overnight, 11, 1f / 24f), "Overnight event remains active after midnight");
 Check(!Policy.IsActive(in overnight, 11, 3f / 24f), "Overnight event stops after its actual end");

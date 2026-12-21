@@ -19,8 +19,8 @@ using Unity.Entities.UniversalDelegates;
 namespace Time2Work
 {
     [FileLocation("ModsSettings\\" + nameof(Time2Work) + "\\" + nameof(Time2Work))]
-    [SettingsUIGroupOrder(SettingsGroup, DelayGroup, WorkPlaceShiftGroup, NonDayShiftByWorkTypeGroup, RemoteGroup, DayShiftGroup, ResetGroup, ShopLeisureGroup, TimeOffGroup, LeisureMealsGroup, LeisureEntertainmentGroup, LeisureShoppingGroup, LeisureParksGroup, LeisureTravelGroup, ShoppingTimeGroup, ShoppingTripGateGroup, ShoppingCooldownGroup, HospitalStayGroup, SchoolTimeOffGroup, SchoolTimeGroup, School1WeekGroup, School2WeekGroup, School34WeekGroup, TimeOffGroup, DTSimulationGroup, SlowerTimeGroup, WeekGroup, EventGroup, MinEventGroup, MaxEventGroup, OfficeGroup, CommercialGroup, IndustryGroup, CityServicesGroup, ExternalGroup, ExpensesGroup, TrucksGroup, OtherGroup, VisitTimeGroup, HolidayGroup)]
-    [SettingsUIShowGroupName(WorkPlaceShiftGroup, NonDayShiftByWorkTypeGroup, RemoteGroup, DayShiftGroup, SchoolTimeOffGroup, SchoolTimeGroup, TimeOffGroup, LeisureMealsGroup, LeisureEntertainmentGroup, LeisureShoppingGroup, LeisureParksGroup, LeisureTravelGroup, ShoppingTimeGroup, ShoppingTripGateGroup, ShoppingCooldownGroup, HospitalStayGroup, DTSimulationGroup, SlowerTimeGroup, School1WeekGroup, School2WeekGroup, School34WeekGroup, WeekGroup, OfficeGroup, CommercialGroup, IndustryGroup, CityServicesGroup, TrucksGroup, OtherGroup, ExternalGroup, ExpensesGroup, MinEventGroup, MaxEventGroup, VisitTimeGroup, HolidayGroup)]
+    [SettingsUIGroupOrder(SettingsGroup, DelayGroup, WorkPlaceShiftGroup, NonDayShiftByWorkTypeGroup, RemoteGroup, DayShiftGroup, ResetGroup, ShopLeisureGroup, TimeOffGroup, LeisureMealsGroup, LeisureEntertainmentGroup, LeisureShoppingGroup, LeisureParksGroup, LeisureTravelGroup, LeisureResidentDistrictGroup, LeisureTouristDistrictGroup, ShoppingTimeGroup, ShoppingTripGateGroup, ShoppingCooldownGroup, HospitalStayGroup, SchoolTimeOffGroup, SchoolTimeGroup, School1WeekGroup, School2WeekGroup, School34WeekGroup, TimeOffGroup, DTSimulationGroup, SlowerTimeGroup, WeekGroup, EventGroup, MinEventGroup, MaxEventGroup, OfficeGroup, CommercialGroup, IndustryGroup, CityServicesGroup, ExternalGroup, ExpensesGroup, TrucksGroup, OtherGroup, VisitTimeGroup, HolidayGroup)]
+    [SettingsUIShowGroupName(WorkPlaceShiftGroup, NonDayShiftByWorkTypeGroup, RemoteGroup, DayShiftGroup, SchoolTimeOffGroup, SchoolTimeGroup, TimeOffGroup, LeisureMealsGroup, LeisureEntertainmentGroup, LeisureShoppingGroup, LeisureParksGroup, LeisureTravelGroup, LeisureResidentDistrictGroup, LeisureTouristDistrictGroup, ShoppingTimeGroup, ShoppingTripGateGroup, ShoppingCooldownGroup, HospitalStayGroup, DTSimulationGroup, SlowerTimeGroup, School1WeekGroup, School2WeekGroup, School34WeekGroup, WeekGroup, OfficeGroup, CommercialGroup, IndustryGroup, CityServicesGroup, TrucksGroup, OtherGroup, ExternalGroup, ExpensesGroup, MinEventGroup, MaxEventGroup, VisitTimeGroup, HolidayGroup)]
     public class Setting : ModSetting
     {
         public const string SettingsSection = "Settings";
@@ -49,6 +49,8 @@ namespace Time2Work
         public const string LeisureShoppingGroup = "LeisureShoppingGroup";
         public const string LeisureParksGroup = "LeisureParksGroup";
         public const string LeisureTravelGroup = "LeisureTravelGroup";
+        public const string LeisureResidentDistrictGroup = "LeisureResidentDistrictGroup";
+        public const string LeisureTouristDistrictGroup = "LeisureTouristDistrictGroup";
         public const string ShoppingTimeGroup = "ShoppingTimeGroup";
         public const string ShoppingTripGateGroup = "ShoppingTripGateGroup";
         public const string ShoppingCooldownGroup = "ShoppingCooldownGroup";
@@ -181,6 +183,8 @@ namespace Time2Work
             SetParameters(0);
             EventIgnoreVisitorCapacity = true;
             EventVisitorCapacityMultiplier = 1f;
+            park_expenses_night_reduction = 100;
+            scale_park_district_costs = true;
         }
         public void SetParameters(int index)
         {
@@ -266,6 +270,15 @@ namespace Time2Work
             travel_avgday = travel_avgday_[index];
             travel_saturday = travel_saturday_[index];
             travel_sunday = travel_sunday_[index];
+            // District probabilities use percentage points and share one baseline across country presets.
+            district_resident_weekday = 2f;
+            district_resident_avgday = 2.5f;
+            district_resident_saturday = 3f;
+            district_resident_sunday = 3.5f;
+            district_tourist_weekday = 15f;
+            district_tourist_avgday = 16f;
+            district_tourist_saturday = 18f;
+            district_tourist_sunday = 18f;
             trafficReduction = traffic_reduction_[index];
             resourceConsumption = 20;
             hospital_stay_duration_enabled = false;
@@ -520,6 +533,38 @@ namespace Time2Work
         [SettingsUISlider(min = 0, max = 3, step = 0.01f, scalarMultiplier = 1, unit = Unit.kFloatTwoFractions)]
         [SettingsUISection(ShopLeisureSection, LeisureTravelGroup)]
         public float travel_sunday { get; set; }
+
+        [SettingsUISlider(min = 0, max = 100, step = 0.5f, scalarMultiplier = 1, unit = Unit.kPercentageSingleFraction)]
+        [SettingsUISection(ShopLeisureSection, LeisureResidentDistrictGroup)]
+        public float district_resident_weekday { get; set; }
+
+        [SettingsUISlider(min = 0, max = 100, step = 0.5f, scalarMultiplier = 1, unit = Unit.kPercentageSingleFraction)]
+        [SettingsUISection(ShopLeisureSection, LeisureResidentDistrictGroup)]
+        public float district_resident_avgday { get; set; }
+
+        [SettingsUISlider(min = 0, max = 100, step = 0.5f, scalarMultiplier = 1, unit = Unit.kPercentageSingleFraction)]
+        [SettingsUISection(ShopLeisureSection, LeisureResidentDistrictGroup)]
+        public float district_resident_saturday { get; set; }
+
+        [SettingsUISlider(min = 0, max = 100, step = 0.5f, scalarMultiplier = 1, unit = Unit.kPercentageSingleFraction)]
+        [SettingsUISection(ShopLeisureSection, LeisureResidentDistrictGroup)]
+        public float district_resident_sunday { get; set; }
+
+        [SettingsUISlider(min = 0, max = 100, step = 1, scalarMultiplier = 1, unit = Unit.kPercentage)]
+        [SettingsUISection(ShopLeisureSection, LeisureTouristDistrictGroup)]
+        public float district_tourist_weekday { get; set; }
+
+        [SettingsUISlider(min = 0, max = 100, step = 1, scalarMultiplier = 1, unit = Unit.kPercentage)]
+        [SettingsUISection(ShopLeisureSection, LeisureTouristDistrictGroup)]
+        public float district_tourist_avgday { get; set; }
+
+        [SettingsUISlider(min = 0, max = 100, step = 1, scalarMultiplier = 1, unit = Unit.kPercentage)]
+        [SettingsUISection(ShopLeisureSection, LeisureTouristDistrictGroup)]
+        public float district_tourist_saturday { get; set; }
+
+        [SettingsUISlider(min = 0, max = 100, step = 1, scalarMultiplier = 1, unit = Unit.kPercentage)]
+        [SettingsUISection(ShopLeisureSection, LeisureTouristDistrictGroup)]
+        public float district_tourist_sunday { get; set; }
 
         [SettingsUISlider(min = 5, max = 180, step = 1, scalarMultiplier = 1, unit = Unit.kInteger)]
         [SettingsUISection(ShopLeisureSection, ShoppingTimeGroup)]
@@ -862,6 +907,13 @@ namespace Time2Work
         [SettingsUISection(OtherSection, ExpensesGroup)]
         public int service_expenses_night_reduction { get; set; }
 
+        [SettingsUISlider(min = 0, max = 100, step = 1, scalarMultiplier = 1, unit = Unit.kPercentage)]
+        [SettingsUISection(OtherSection, ExpensesGroup)]
+        public int park_expenses_night_reduction { get; set; } = 100;
+
+        [SettingsUISection(OtherSection, ExpensesGroup)]
+        public bool scale_park_district_costs { get; set; } = true;
+
         [SettingsUISlider(min = 0, max = 5, step = 1, scalarMultiplier = 1, unit = Unit.kInteger)]
         [SettingsUISection(OtherSection, OtherGroup)]
         public int trafficReduction { get; set; }
@@ -1058,6 +1110,8 @@ namespace Time2Work
                 { m_Setting.GetOptionGroupLocaleID(Setting.LeisureShoppingGroup), "Shopping: Avg. Hours for for Leisure per day" },
                 { m_Setting.GetOptionGroupLocaleID(Setting.LeisureParksGroup), "Parks: Avg. Hours for for Leisure per day" },
                 { m_Setting.GetOptionGroupLocaleID(Setting.LeisureTravelGroup), "Travel: Avg. Hours for for Leisure per day" },
+                { m_Setting.GetOptionGroupLocaleID(Setting.LeisureResidentDistrictGroup), "Leisure district visits by residents" },
+                { m_Setting.GetOptionGroupLocaleID(Setting.LeisureTouristDistrictGroup), "Leisure district visits by tourists" },
                 { m_Setting.GetOptionGroupLocaleID(Setting.ShoppingTimeGroup), "Avg. Shopping Time (minutes) for each Resource" },
                 { m_Setting.GetOptionGroupLocaleID(Setting.ShoppingTripGateGroup), "Shopping trip frequency gates" },
                 { m_Setting.GetOptionGroupLocaleID(Setting.ShoppingCooldownGroup), "Household shopping cooldown" },
@@ -1161,6 +1215,22 @@ namespace Time2Work
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.travel_saturday)), $"Average hours that a person spends travelling per day." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.travel_sunday)), "Sunday" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.travel_sunday)), $"Average hours that a person spends travelling per day." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_resident_weekday)), "Monday to Thursday" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_resident_weekday)), "Base chance that a resident chooses a leisure district for a new outing. Limited free time reduces this chance. Ordinary parks have a separate setting." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_resident_avgday)), "Friday / Average day" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_resident_avgday)), "Base chance that a resident chooses a leisure district for a new outing. Limited free time reduces this chance. Ordinary parks have a separate setting." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_resident_saturday)), "Saturday" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_resident_saturday)), "Base chance that a resident chooses a leisure district for a new outing. Limited free time reduces this chance. Ordinary parks have a separate setting." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_resident_sunday)), "Sunday" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_resident_sunday)), "Base chance that a resident chooses a leisure district for a new outing. Limited free time reduces this chance. Ordinary parks have a separate setting." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_tourist_weekday)), "Monday to Thursday" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_tourist_weekday)), "Base chance that a tourist chooses a leisure district for a new outing. Limited free time reduces this chance. Tourist attractions take priority, so the chance cannot exceed the remaining share." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_tourist_avgday)), "Friday / Average day" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_tourist_avgday)), "Base chance that a tourist chooses a leisure district for a new outing. Limited free time reduces this chance. Tourist attractions take priority, so the chance cannot exceed the remaining share." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_tourist_saturday)), "Saturday" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_tourist_saturday)), "Base chance that a tourist chooses a leisure district for a new outing. Limited free time reduces this chance. Tourist attractions take priority, so the chance cannot exceed the remaining share." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_tourist_sunday)), "Sunday" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_tourist_sunday)), "Base chance that a tourist chooses a leisure district for a new outing. Limited free time reduces this chance. Tourist attractions take priority, so the chance cannot exceed the remaining share." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.school_lv1_weekday_pct)), "Monday to Thursday" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.school_lv1_weekday_pct)), $"Percentage of students that go to School on Monday to Thursday" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.school_lv1_avgday_pct)), "Friday" },
@@ -1295,12 +1365,16 @@ namespace Time2Work
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.commuter_trips)), $"Increases outside connection commuters on weekdays and reduces them on weekends. Also increases the probability of them arriving by plane." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.service_expenses_night_reduction)), "Night Cost Reduction" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.service_expenses_night_reduction)), $"Reduce the cost of services from 11 PM to 6 AM." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.scale_park_district_costs)), "Scale Park District Costs to Day Length" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.scale_park_district_costs)), "Divide public park operating costs inside leisure districts and district land upkeep by the slow time factor when above 1. Night reductions still apply." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.park_expenses_night_reduction)), "Park Night Cost Reduction" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.park_expenses_night_reduction)), "Reduce public park staff, operating upkeep and park district land costs from 11 PM until 6 AM. 100% waives these costs. The general service reduction remains the minimum for building costs. Park operation, material use and physical maintenance continue." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.trafficReduction)), "Traffic Reduction" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.trafficReduction)), $"Lower values increase traffic in the city. Vanilla value is 5. Zero will have the maximun amout of traffic." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.resourceConsumption)), "Resource Consumption" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.resourceConsumption)), $"Set the amount of resources needed to be consumed by each citizen. Easy game mode value is 1, normal mode is 20." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.shopping_log_enabled)), "Shopping diagnostics log" },
-                { m_Setting.GetOptionDescLocaleID(nameof(Setting.shopping_log_enabled)), $"Logs hourly shopping totals by resource, including trips, amount, spend, average stay duration, and average distance. This is intended for calibration and can reduce performance while enabled." },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.shopping_log_enabled)), "Logs hourly shopping totals by resource, including trip counts, spending, average stay and distance. Logging can reduce performance." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.personal_car_diagnostics_enabled)), "Personal car diagnostics log" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.personal_car_diagnostics_enabled)), $"Logs personal-car repair metrics by scanning households with owned vehicles. This is intended for troubleshooting and can reduce performance while enabled." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.use_universal_mod_menu)), "Show button in Universal Mod Menu" },
@@ -1518,6 +1592,8 @@ namespace Time2Work
                 { m_Setting.GetOptionGroupLocaleID(Setting.LeisureShoppingGroup), "Compras: de horas de lazer por dia" },
                 { m_Setting.GetOptionGroupLocaleID(Setting.LeisureParksGroup), "Parques: MÃ©dia de horas de lazer por dia" },
                 { m_Setting.GetOptionGroupLocaleID(Setting.LeisureTravelGroup), "Viagens: MÃ©dia de horas de lazer por dia" },
+                { m_Setting.GetOptionGroupLocaleID(Setting.LeisureResidentDistrictGroup), "Visitas de moradores a distritos de lazer" },
+                { m_Setting.GetOptionGroupLocaleID(Setting.LeisureTouristDistrictGroup), "Visitas de turistas a distritos de lazer" },
                 { m_Setting.GetOptionGroupLocaleID(Setting.ShoppingTimeGroup), "Temp medio de compras (minutos) para cada recurso" },
                 { m_Setting.GetOptionGroupLocaleID(Setting.ShoppingTripGateGroup), "Filtros de frequÃªncia de compras" },
                 { m_Setting.GetOptionGroupLocaleID(Setting.ShoppingCooldownGroup), "Intervalo de compras por domicÃ­lio" },
@@ -1614,6 +1690,22 @@ namespace Time2Work
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.travel_saturday)), $"MÃ©dia de horas que uma pessoa gasta viajando por dia." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.travel_sunday)), "Sunday" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.travel_sunday)), $"MÃ©dia de horas que uma pessoa gasta viajando por dia." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_resident_weekday)), "Segunda a quinta" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_resident_weekday)), "Chance inicial de um morador escolher um distrito de lazer para um novo passeio. Pouco tempo livre reduz essa chance. Os parques comuns têm uma configuração separada." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_resident_avgday)), "Sexta / Dia médio" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_resident_avgday)), "Chance inicial de um morador escolher um distrito de lazer para um novo passeio. Pouco tempo livre reduz essa chance. Os parques comuns têm uma configuração separada." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_resident_saturday)), "Sábado" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_resident_saturday)), "Chance inicial de um morador escolher um distrito de lazer para um novo passeio. Pouco tempo livre reduz essa chance. Os parques comuns têm uma configuração separada." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_resident_sunday)), "Domingo" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_resident_sunday)), "Chance inicial de um morador escolher um distrito de lazer para um novo passeio. Pouco tempo livre reduz essa chance. Os parques comuns têm uma configuração separada." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_tourist_weekday)), "Segunda a quinta" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_tourist_weekday)), "Chance inicial de um turista escolher um distrito de lazer para um novo passeio. Pouco tempo livre reduz essa chance. Atrações turísticas têm prioridade, limitando a chance ao percentual restante." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_tourist_avgday)), "Sexta / Dia médio" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_tourist_avgday)), "Chance inicial de um turista escolher um distrito de lazer para um novo passeio. Pouco tempo livre reduz essa chance. Atrações turísticas têm prioridade, limitando a chance ao percentual restante." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_tourist_saturday)), "Sábado" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_tourist_saturday)), "Chance inicial de um turista escolher um distrito de lazer para um novo passeio. Pouco tempo livre reduz essa chance. Atrações turísticas têm prioridade, limitando a chance ao percentual restante." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.district_tourist_sunday)), "Domingo" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.district_tourist_sunday)), "Chance inicial de um turista escolher um distrito de lazer para um novo passeio. Pouco tempo livre reduz essa chance. Atrações turísticas têm prioridade, limitando a chance ao percentual restante." },
                 //{ m_Setting.GetOptionLabelLocaleID(nameof(Setting.WeekText)), $"Porcentagem de Trabalhadores por Dia" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.DTText)), $"Alterar os parametros abaixo requer reinÃ­cio do jogo." },
                 //{ m_Setting.GetOptionLabelLocaleID(nameof(Setting.MultilineText)), $"AVISO: O recurso de Tempo mais Lento pode causar problemas com os mods Population Rebalance e Info Loom - em uma cidade existente. Uma nova cidade provavelmente nÃ£o terÃ¡ problemas com esses mods." },
@@ -1755,12 +1847,16 @@ namespace Time2Work
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.commuter_trips)), $"Aumenta o nÃºmero de trabalhadores de conexÃµes externas nos dias de semana e reduz nos fim de semana. TambÃ©m aumenta a probabilidade de eles chegarem de aviÃ£o." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.service_expenses_night_reduction)), "ReduÃ§Ã£o de Custo Noturno" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.service_expenses_night_reduction)), $"Reduz os custos de serviÃ§os das 23h ate as 6h." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.scale_park_district_costs)), "Ajustar custos dos distritos de parques à duração do dia" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.scale_park_district_costs)), "Divide os custos de operação dos parques públicos em distritos e os custos do terreno pelo fator de tempo quando maior que 1. Mantém a redução noturna." },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.park_expenses_night_reduction)), "Redução de custo noturno dos parques" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.park_expenses_night_reduction)), "Reduz os custos de pessoal, manutenção monetária e terreno dos parques públicos das 23h até as 6h. 100% isenta esses custos. A redução geral continua sendo o mínimo para edifícios. A operação e a manutenção física dos parques continuam." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.trafficReduction)), "ReduÃ§Ã£o de TrÃ¡fego" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.trafficReduction)), $"Valores mais baixos aumentam o trÃ¡fego na cidade. O valor vanilla Ã© 5. Zero terÃ¡ a quantidade mÃ¡xima de trÃ¡fego." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.resourceConsumption)), "Consumo de Recursos" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.resourceConsumption)), $"Defina a quantidade de recursos que cada cidadÃ£o precisa consumir. O valor no modo fÃ¡cil Ã© 1 e no modo normal Ã© 20." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.shopping_log_enabled)), "Log de diagnÃ³stico de compras" },
-                { m_Setting.GetOptionDescLocaleID(nameof(Setting.shopping_log_enabled)), $"Registra totais horÃ¡rios de compras por recurso, incluindo viagens, quantidade, gasto, duraÃ§Ã£o mÃ©dia e distÃ¢ncia mÃ©dia. Use para calibraÃ§Ã£o; pode reduzir o desempenho enquanto estiver ativado." },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.shopping_log_enabled)), "Registra totais horários de compras por recurso, incluindo viagens, gastos, duração média e distância média. Pode reduzir o desempenho." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.personal_car_diagnostics_enabled)), "Log de diagnostico de carros pessoais" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.personal_car_diagnostics_enabled)), $"Registra metricas de reparo de carros pessoais varrendo domicilios com veiculos. Use para investigacao; pode reduzir o desempenho enquanto estiver ativado." },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.use_universal_mod_menu)), "Mostrar botao no Universal Mod Menu" },
