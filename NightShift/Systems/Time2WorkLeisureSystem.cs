@@ -296,7 +296,6 @@ public partial class Time2WorkLeisureSystem : GameSystemBase, IPreDeserialize
 		[ReadOnly]
 		public ComponentLookup<TravelPurpose> m_Purposes;
 
-        [ReadOnly] public ComponentLookup<LeisureArrivalEstimate> m_ArrivalEstimates;
 
 		[ReadOnly]
 		public ComponentLookup<OutsideConnectionData> m_OutsideConnectionDatas;
@@ -616,10 +615,9 @@ public partial class Time2WorkLeisureSystem : GameSystemBase, IPreDeserialize
                                 ArrivalFrame = LeisureCrowdForecastPolicy.EstimateArrivalFrame(m_SimulationFrame, pathInformation.m_Duration),
                                 LeisureDeadline = leisure.m_LastPossibleFrame
                             };
-                            if (m_ArrivalEstimates.HasComponent(entity))
-                                m_CommandBuffer.SetComponent(unfilteredChunkIndex, entity, arrivalEstimate);
-                            else
-                                m_CommandBuffer.AddComponent(unfilteredChunkIndex, entity, arrivalEstimate);
+                            // The orphan cleanup may remove the old estimate earlier in this barrier, and SetComponent
+                            // on a missing component corrupts the chunk. AddComponent overwrites an existing value.
+                            m_CommandBuffer.AddComponent(unfilteredChunkIndex, entity, arrivalEstimate);
                             if (!flag6 && ShouldCreateSocialLeisureOpportunity(entity, citizen, destination))
                             {
                                 if (!m_SocialLeisureOpportunities.HasComponent(entity))
@@ -2472,7 +2470,6 @@ private void shoppingTime(int unfilteredChunkIndex, Entity entity, Citizen citiz
 			m_ParkTierDatas = InternalCompilerInterface.GetComponentLookup(ref __TypeHandle.__Game_Prefabs_ParkTierData_RO_ComponentLookup, ref base.CheckedStateRef),
 			m_LeisureAreaVisitorArchetype = m_LeisureAreaVisitorArchetype,
 			m_SimulationFrame = m_SimulationSystem.frameIndex,
-            m_ArrivalEstimates = GetComponentLookup<LeisureArrivalEstimate>(true),
 			m_TimeOfDay = m_TimeSystem.normalizedTime,
 			m_UpdateFrameIndex = updateFrameWithInterval,
 			m_Weather = value,

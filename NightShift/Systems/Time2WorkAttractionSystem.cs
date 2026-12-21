@@ -38,6 +38,9 @@ namespace Time2Work.Systems
 
         public override int GetUpdateInterval(SystemUpdatePhase phase) => 16;
 
+        // The vanilla system's offset. An automatic offset would also move other vanilla interval-16 systems.
+        public override int GetUpdateOffset(SystemUpdatePhase phase) => 8;
+
         public static void SetFactor(
           NativeArray<int> factors,
           Time2WorkAttractionSystem.AttractivenessFactor factor,
